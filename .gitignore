@@ -1,0 +1,21 @@
+# Unreal generated output
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+.vs/
+*.sln
+*.suo
+*.VC.db
+*.VC.opendb
+
+# Local-only material
+private/
+.env
+.env.*
+
+# Tool caches
+__pycache__/
+*.pyc
+.venv/
+.DS_Store

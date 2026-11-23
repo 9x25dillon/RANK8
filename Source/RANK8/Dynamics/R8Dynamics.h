@@ -1,0 +1,104 @@
+#pragma once
+
+#include "BullAI/R8BullPolicy.h"
+#include "Core/R8Units.h"
+#include "Core/RideEvent.h"
+#include "Core/RideInputCommand.h"
+#include "Core/RideState.h"
+#include "Rider/R8RiderController.h"
+
+#include <cstdint>
+#include <vector>
+
+namespace R8::Dynamics
+{
+
+/**
+ * Explicit dirt ground contact profile (R8-009, SI units).
+ */
+struct DirtContactProfile
+{
+    double ground_z_m{0.0};
+    double bull_standing_height_m{1.35};
+    double normal_stiffness_n_per_m{85000.0};
+    double normal_damping_n_s_per_m{7500.0};
+    double horizontal_friction_coeff{0.75};
+};
+
+struct RiderBodyParams
+{
+    double torso_mass_kg{52.0};
+    double torso_com_height_m{0.55};
+    double torso_inertia_kg_m2{18.0};
+    double twist_inertia_kg_m2{4.5};
+    double fall_angle_rad{1.15};
+    std::uint32_t grip_break_debounce_ticks{3};
+};
+
+struct DynamicsStepReport
+{
+    bool bull_grounded{true};
+    double ground_reaction_force_n{};
+    double rider_pelvis_lean_rad{};
+    double rider_pelvis_lean_vel_radps{};
+    double rider_torso_twist_rad{};
+    double rider_torso_twist_vel_radps{};
+    std::vector<Core::RideEvent> emitted_events{};
+};
+
+/**
+ * F0 reduced-order coupled bull/rider simulator (SI units, fixed dt).
+ * Owns bull 6-DOF root + ground contact + inverted-pendulum rider torso + rope grip.
+ */
+class R8DynamicsWorld
+{
+public:
+    R8DynamicsWorld(
+        DirtContactProfile dirt = {},
+        RiderBodyParams rider_body = {},
+        double bull_mass_kg = 750.0);
+
+    void Reset(Core::RideState& state);
+
+    [[nodiscard]] DynamicsStepReport Step(
+        Core::RideState& state,
+        const BullAI::BullActuatorCommand& bull_cmd,
+        const Rider::RiderActuatorCommand& rider_cmd,
+        const Core::RideInputCommand& input,
+        double dt_s);
+
+    [[nodiscard]] bool IsBullGrounded() const { return bull_grounded_; }
+    [[nodiscard]] double RiderLeanRad() const { return rider_lean_rad_; }
+    [[nodiscard]] double RiderLeanVelRadps() const { return rider_lean_vel_radps_; }
+    [[nodiscard]] double RiderTwistRad() const { return rider_twist_rad_; }
+    [[nodiscard]] double RiderTwistVelRadps() const { return rider_twist_vel_radps_; }
+
+private:
+    Core::RideEvent MakeEvent(
+        std::uint64_t tick,
+        std::uint32_t sub_tick_order,
+        Core::RideEventType type,
+        Core::RuleEffect effect,
+        float impulse_n_s = 0.0F);
+
+    DirtContactProfile dirt_{};
+    RiderBodyParams rider_body_{};
+    double bull_mass_kg_{750.0};
+    double bull_inertia_kg_m2_{380.0};
+
+    bool bull_grounded_{true};
+    bool ground_contact_emitted_{false};
+    std::uint32_t grip_overload_ticks_{0};
+    std::uint64_t next_event_id_{1};
+
+    double bull_roll_rad_{0.0};
+    double bull_pitch_rad_{0.0};
+    double bull_yaw_rad_{0.0};
+
+    double rider_lean_rad_{0.0};
+    double rider_lean_vel_radps_{0.0};
+    double rider_twist_rad_{0.0};
+    double rider_twist_vel_radps_{0.0};
+};
+
+} // namespace R8::Dynamics

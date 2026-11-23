@@ -1,0 +1,52 @@
+#pragma once
+
+#include "Core/RideInputCommand.h"
+
+namespace R8::Rider
+{
+
+/**
+ * F0 reduced-order rider actuator limits (SI units).
+ * No hidden recovery magnet is permitted; player intent drives bounded PD torques.
+ */
+struct RiderControlParams
+{
+    double max_target_lean_rad{0.55};
+    double max_target_twist_rad{0.75};
+    double lean_kp_nm_per_rad{320.0};
+    double lean_kd_nm_s_per_rad{55.0};
+    double max_lean_torque_nm{240.0};
+    double twist_kp_nm_per_rad{140.0};
+    double twist_kd_nm_s_per_rad{28.0};
+    double max_twist_torque_nm{110.0};
+    double max_grip_capacity_n{1150.0};
+    double leg_squeeze_damping_bonus{35.0};
+};
+
+struct RiderActuatorCommand
+{
+    double lean_torque_nm{};
+    double twist_torque_nm{};
+    double effective_grip_capacity_n{};
+    double extra_seat_damping_nm_s_per_rad{};
+};
+
+class R8RiderController
+{
+public:
+    explicit R8RiderController(RiderControlParams params = {});
+
+    [[nodiscard]] RiderActuatorCommand ComputeCommand(
+        const Core::RideInputCommand& input,
+        double current_lean_rad,
+        double current_lean_vel_radps,
+        double current_twist_rad,
+        double current_twist_vel_radps) const;
+
+    [[nodiscard]] const RiderControlParams& Params() const { return params_; }
+
+private:
+    RiderControlParams params_{};
+};
+
+} // namespace R8::Rider

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "profile_type": "bull",
+  "identity": "TestBull_01",
+  "display_name": "Iron Chute",
+  "calibration_verified": false,
+  "notes": "Starter F0 bull profile in SI units. Placeholder tuning assumptions pending reference video calibration.",
+  "mass_kg": 750.0,
+  "hoof_friction_profile": "Dirt_Default_v1",
+  "max_buck_force_n": 14000.0,
+  "max_pitch_torque_nm": 2600.0,
+  "max_roll_torque_nm": 1800.0,
+  "max_yaw_torque_nm": 2200.0,
+  "buck_frequency_hz": 1.45,
+  "buck_energy_envelope": 1.0,
+  "turn_preference": "right",
+  "recovery_skill": 0.5
+}

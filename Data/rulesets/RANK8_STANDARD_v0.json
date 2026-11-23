@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "profile_type": "ruleset",
+  "ruleset_id": "RANK8_STANDARD_v0",
+  "ruleset_version": 1,
+  "official_affiliation": "none",
+  "notes": "Independent RANK//8 competition ruleset approximation; not an officially certified PBR ruleset.",
+  "simulation_hz": 120,
+  "qualification_duration_s": 8.0,
+  "min_free_hand_confidence": 0.8,
+  "free_hand_contact_dwell_s": 0.025,
+  "allow_assists_in_ranked": false
+}

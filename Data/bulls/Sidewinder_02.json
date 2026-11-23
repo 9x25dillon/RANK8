@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "profile_type": "bull",
+  "identity": "Sidewinder_02",
+  "display_name": "Sidewinder",
+  "calibration_verified": false,
+  "notes": "Faster left-spinning bull profile for US-04 differentiation. Placeholder tuning assumptions pending calibration.",
+  "mass_kg": 710.0,
+  "hoof_friction_profile": "Dirt_Default_v1",
+  "max_buck_force_n": 13200.0,
+  "max_pitch_torque_nm": 2400.0,
+  "max_roll_torque_nm": 2150.0,
+  "max_yaw_torque_nm": 2800.0,
+  "buck_frequency_hz": 1.65,
+  "buck_energy_envelope": 1.1,
+  "turn_preference": "left",
+  "recovery_skill": 0.65
+}

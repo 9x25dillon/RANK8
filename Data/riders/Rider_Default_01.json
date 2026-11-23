@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "profile_type": "rider",
+  "identity": "Rider_Default_01",
+  "calibration_verified": false,
+  "notes": "F0 reduced-order rider parameters in SI units. No hidden recovery magnet.",
+  "torso_mass_kg": 52.0,
+  "torso_com_height_m": 0.55,
+  "torso_inertia_kg_m2": 18.0,
+  "twist_inertia_kg_m2": 4.5,
+  "max_target_lean_rad": 0.55,
+  "max_target_twist_rad": 0.75,
+  "lean_kp_nm_per_rad": 320.0,
+  "lean_kd_nm_s_per_rad": 55.0,
+  "max_lean_torque_nm": 240.0,
+  "max_grip_capacity_n": 1150.0,
+  "fall_angle_rad": 1.15,
+  "grip_break_debounce_ticks": 3
+}
