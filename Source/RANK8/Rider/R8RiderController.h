@@ -13,14 +13,18 @@ struct RiderControlParams
 {
     double max_target_lean_rad{0.55};
     double max_target_twist_rad{0.75};
-    double lean_kp_nm_per_rad{320.0};
+    // Below the torso's gravity gradient (m*g*h = 52 kg * 9.81 * 0.55 m ~= 281 N*m/rad),
+    // so a passive rider topples: staying upright takes active counter-lean.
+    // Balance pass 2026-11-24, see Docs/physics/balance.md.
+    double lean_kp_nm_per_rad{210.0};
     double lean_kd_nm_s_per_rad{55.0};
     double max_lean_torque_nm{240.0};
     double twist_kp_nm_per_rad{140.0};
     double twist_kd_nm_s_per_rad{28.0};
     double max_twist_torque_nm{110.0};
     double max_grip_capacity_n{1150.0};
-    double leg_squeeze_damping_bonus{35.0};
+    // Squeeze helps (+13 pts expert qualify rate) but cannot win a ride alone.
+    double leg_squeeze_damping_bonus{15.0};
 };
 
 struct RiderActuatorCommand

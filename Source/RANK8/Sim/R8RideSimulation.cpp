@@ -24,6 +24,7 @@ void R8RideSimulation::Begin(const RideSimConfig& config)
     ruleset_.qualification_duration_s = static_cast<double>(config_.qualification_duration_s);
 
     bull_policy_.Reset(config_.bull_seed, config_.bull);
+    rider_controller_ = Rider::R8RiderController(config_.rider);
     dynamics_ = Dynamics::R8DynamicsWorld(
         Dynamics::DirtContactProfile{},
         Dynamics::RiderBodyParams{},
