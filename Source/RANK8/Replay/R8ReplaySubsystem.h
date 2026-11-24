@@ -33,6 +33,10 @@ struct FR8ReplayFrame
 
 	UPROPERTY(BlueprintReadOnly, Category = "RANK8|Replay")
 	float RiderTorsoTwistRad = 0.0f;
+
+	/** SI fore-aft torso pitch, + = toward the bull's head. */
+	UPROPERTY(BlueprintReadOnly, Category = "RANK8|Replay")
+	float RiderPelvisPitchRad = 0.0f;
 };
 
 /**
@@ -62,6 +66,13 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "RANK8|Replay")
 	bool SeekToFrameIndex(int32 FrameIndex, FR8ReplayFrame& OutFrame);
+
+	/** Next frame of playback; returns false (and goes idle) after the last one. */
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Replay")
+	bool AdvancePlayback(FR8ReplayFrame& OutFrame);
+
+	UFUNCTION(BlueprintPure, Category = "RANK8|Replay")
+	int32 GetPlaybackIndex() const { return PlaybackIndex; }
 
 	UFUNCTION(BlueprintPure, Category = "RANK8|Replay")
 	ER8ReplayMode GetReplayMode() const { return Mode; }

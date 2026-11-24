@@ -104,12 +104,63 @@ void UR8RideSessionComponent::ResetSession()
 	}
 }
 
+bool UR8RideSessionComponent::StartReplay()
+{
+	UWorld* World = GetWorld();
+	UR8ReplaySubsystem* Replay = World ? World->GetSubsystem<UR8ReplaySubsystem>() : nullptr;
+	if (Simulation.IsActive() || !Replay || !Replay->StartPlayback())
+	{
+		return false;
+	}
+	ReplayAccumulatorSeconds = 0.0;
+	UE_LOG(LogRANK8, Log, TEXT("RANK8: Replaying %d frames."), Replay->GetFrameCount());
+	return true;
+}
+
+void UR8RideSessionComponent::TickReplay(double DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	UR8ReplaySubsystem* Replay = World ? World->GetSubsystem<UR8ReplaySubsystem>() : nullptr;
+	if (!Replay || Replay->GetReplayMode() != ER8ReplayMode::PlayingBack)
+	{
+		return;
+	}
+
+	// Frames were recorded once per simulation tick, so play them at that rate.
+	const double FrameDt = Simulation.DtSeconds();
+	ReplayAccumulatorSeconds += FMath::Min(DeltaSeconds, 0.1);
+	FR8ReplayFrame Frame;
+	bool bHaveFrame = false;
+	while (ReplayAccumulatorSeconds >= FrameDt && Replay->AdvancePlayback(Frame))
+	{
+		ReplayAccumulatorSeconds -= FrameDt;
+		bHaveFrame = true;
+	}
+	if (bHaveFrame)
+	{
+		ApplyReplayFrame(Frame);
+	}
+}
+
+void UR8RideSessionComponent::ApplyReplayFrame(const FR8ReplayFrame& Frame)
+{
+	if (BullActor)
+	{
+		BullActor->ApplySimulatedTransform(Frame.BullLocationCm, Frame.BullOrientation);
+	}
+	if (RiderCharacter)
+	{
+		RiderCharacter->ApplySimulatedPosture(Frame.RiderPelvisLeanRad, Frame.RiderTorsoTwistRad, Frame.RiderPelvisPitchRad);
+	}
+}
+
 void UR8RideSessionComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	if (!Simulation.IsActive())
 	{
+		TickReplay(static_cast<double>(DeltaTime));
 		return;
 	}
 
@@ -186,6 +237,7 @@ void UR8RideSessionComponent::StepSimulationFixed()
 			Frame.BullOrientation = FQuat(UeRot.x, UeRot.y, UeRot.z, UeRot.w).GetNormalized();
 			Frame.RiderPelvisLeanRad = static_cast<float>(StepReport.rider_pelvis_lean_rad);
 			Frame.RiderTorsoTwistRad = static_cast<float>(StepReport.rider_torso_twist_rad);
+			Frame.RiderPelvisPitchRad = static_cast<float>(StepReport.rider_pelvis_pitch_rad);
 			Replay->RecordFrame(Frame);
 		}
 	}

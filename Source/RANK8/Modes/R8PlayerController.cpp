@@ -256,6 +256,15 @@ void AR8PlayerController::R8Seed(int32 BullSeed)
 	UE_LOG(LogRANK8, Log, TEXT("RANK8: Bull seed set to %d."), FMath::Max(1, BullSeed));
 }
 
+void AR8PlayerController::R8Replay()
+{
+	AR8RideGameMode* RideGM = GetRideGameMode();
+	if (!RideGM || !RideGM->GetRideSession() || !RideGM->GetRideSession()->StartReplay())
+	{
+		UE_LOG(LogRANK8, Log, TEXT("RANK8: Nothing to replay (ride still running, or none recorded)."));
+	}
+}
+
 void AR8PlayerController::OnToggleTelemetry()
 {
 	bShowTelemetry = !bShowTelemetry;

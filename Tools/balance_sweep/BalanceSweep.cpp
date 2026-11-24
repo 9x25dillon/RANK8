@@ -91,12 +91,12 @@ Fall ClassifyFall(const R8RideSimulation& sim)
     {
         return Fall::HandOff;
     }
-    const auto& body = sim.Dynamics().RiderBody();
-    if (std::abs(sim.Dynamics().RiderLeanRad()) >= body.fall_angle_rad)
+    switch (sim.Evaluation().fall_direction)
     {
-        return Fall::Sideways;
+    case R8::Core::RideFallDirection::Forward: return Fall::Forward;
+    case R8::Core::RideFallDirection::Back: return Fall::Back;
+    default: return Fall::Sideways;
     }
-    return sim.Dynamics().RiderPitchRad() > 0.0 ? Fall::Forward : Fall::Back;
 }
 
 Result Ride(const Archetype& rider, std::uint64_t seed, const R8::Sim::RideSimConfig& base)
