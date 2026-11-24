@@ -2,12 +2,19 @@
 
 #include "Modes/R8RideGameMode.h"
 #include "Modes/R8ArenaDirector.h"
+#include "Modes/R8PlayerController.h"
 #include "Modes/R8RideSessionComponent.h"
+#include "Presentation/R8RideHUD.h"
+#include "Presentation/R8RiderCharacter.h"
 #include "RANK8.h"
 
 AR8RideGameMode::AR8RideGameMode()
 {
 	RideSession = CreateDefaultSubobject<UR8RideSessionComponent>(TEXT("RideSession"));
+
+	PlayerControllerClass = AR8PlayerController::StaticClass();
+	DefaultPawnClass = AR8RiderCharacter::StaticClass();
+	HUDClass = AR8RideHUD::StaticClass();
 }
 
 void AR8RideGameMode::RequestReady()
