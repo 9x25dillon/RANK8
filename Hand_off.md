@@ -3,7 +3,7 @@
 ## Resume here
 **Newest close:** 24 November 2026, 14:35 PST · Claude Code (Opus 5.5) · session `b49eeaa3`
 **Where things stand:** RANK8 is a playable F0 Ride Lab. Keyboard and gamepad drive the rider; a placeholder bull, dirt pen and chase camera render the ride; the HUD shows the clock, outcome and telemetry. The simulation step now lives in the engine-independent `R8::Sim::R8RideSimulation`, which both the game and the headless tests run. Rider balance has two axes (sideways and fore-aft), tuned with a 200-seed balance sweep, and the bull has a nose-dive action. Six golden runs and a balance-target check pass under clang and g++. Correction to the 2026-11-23 hand-off: Antigravity's UE/F0 files were committed as `6fa6678` right after it was written; they were not left untracked.
-**Decision needed:** none. Everything through the nose-dive and this hand-off is committed on `main` (local only).
+**Decision needed:** none. Everything through the nose-dive and this hand-off is merged into `main` on private GitHub `9x25dillon/RANK8` (PR #1).
 **Start with:**
 1. `cmake -S Tests/Unit -B build/tests -G Ninja && cmake --build build/tests && ctest --test-dir build/tests`: expect 3/3 (core contracts, golden runs, balance targets).
 2. `build/tests/rank8_balance_sweep 200`: current qualify rates and fall directions per rider archetype.
@@ -12,6 +12,7 @@
 ## Progress track (newest first)
 | Date | Session | Shipped (hash / PR) | State after |
 |---|---|---|---|
+| 2026-11-24 | Opus 5.5 `b49eeaa3` | private repo `9x25dillon/RANK8`; PR #1 merged | `main` = bootstrap + today's work on GitHub |
 | 2026-11-24 | Opus 5.5 `b49eeaa3` | nose-dive bull action, `R8Seed` console command, `nose_dive_over_front` golden, this hand-off (commit after `db4a0ed`) | Lunge throws late riders back, plant throws forward-campers over the front; good riders untouched |
 | 2026-11-24 | Opus 5.5 `b49eeaa3` | `db4a0ed` fore-aft rider balance | Passive and squeeze-only riders qualify 0/200 seeds; HUD fore/aft bar |
 | 2026-11-24 | Opus 5.5 `b49eeaa3` | `49abb01` balance pass + `rank8_balance_sweep` | Holding Space no longer wins; skill gradient ace > expert > human > slow |
@@ -31,6 +32,7 @@
 - 2026-11-24 **Squeeze damping 35 → 15**: squeeze alone used to qualify about half of all seeds.
 - 2026-11-24 **Nose-dive = 0.9 s lunge, then a plant** capped by friction, 6 m/s² and the bull's own speed; lunge share 0.4 (0.5 beats the expert). Separate seeded draw, so other phases on every seed are unchanged.
 - 2026-11-24 **HUD clock truncates** to 0.01 s: rounding showed a 7.995 s buck-off as "8.00".
+- 2026-11-24 **Private GitHub repo `9x25dillon/RANK8`, work lands by PR**: user chose private; `origin/main` started at the bootstrap `6fa6678` so today's work could be reviewed as PR #1. Rejected: public (hand-offs contain local paths).
 - 2026-11-23 **UE 5.8.4 pinned; XDG redirect for sandboxed builds** (see build command under One-shot check).
 
 ## Dead ends (don't retry without new information)
@@ -44,10 +46,9 @@
 - **Grip control**: keep "closed by default, trigger opens" or follow the design doc's hold-to-grip? Ask the user.
 - **How hard should fore-aft be?** Steering riders never fall fore-aft except the forward-camper; scripted riders steer both axes perfectly in parallel, humans won't. Settle by playing.
 - **Can a human actually qualify?** All tuning used scripted riders. Play seeds 1 and 6 in the Ride Lab.
-- **GitHub remote**: still local-only. Ask before creating one.
 
 ## State (verified 14:30 PST)
-- **RANK8** `main`: 9 commits, clean working tree, no remote.
+- **RANK8** `main`: tracks `origin/main` on private `9x25dillon/RANK8`; PR #1 (`feat/ride-lab-f0`, today's work) merged. No CI workflows, so GitHub runs nothing; test locally.
 
 ## Project health
 - Checks: `checks.sh --run` finds nothing (the CMake project is in `Tests/Unit/`). By hand at 14:25: CTest 3/3 under clang and g++; RANK8Editor build Succeeded; `validate_profiles.py` 5/5.
