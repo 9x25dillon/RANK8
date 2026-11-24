@@ -1,0 +1,25 @@
+# RANK//8 golden run (R8-014): Feedback rider stops squeezing and correcting at 6.5 s.
+# Regenerate with `rank8_golden_tests --update` and review the diff before committing.
+scenario late_slip
+bull_seed 1
+qualified 0
+reason RiderGroundContactBeforeHorn
+official_tick 866
+diagnosis Rider ground contact detected at 7.217 s — buck-off recorded.
+event id=1 tick=1 order=0 type=ChuteExit effect=None
+event id=2 tick=866 order=0 type=RiderGroundContact effect=Disqualify
+checkpoint tick=60 lean_rad=-0.048475689 pitch_rad=-0.032030403 bull_z_m=1.266745269 grip_load_n=146.680162
+checkpoint tick=120 lean_rad=0.164149935 pitch_rad=-0.123208864 bull_z_m=1.418871938 grip_load_n=140.762361
+checkpoint tick=180 lean_rad=-0.110461754 pitch_rad=-0.057525179 bull_z_m=1.284881360 grip_load_n=214.343204
+checkpoint tick=240 lean_rad=-0.046541240 pitch_rad=0.021477219 bull_z_m=1.228272311 grip_load_n=186.243368
+checkpoint tick=300 lean_rad=0.133128984 pitch_rad=-0.024223895 bull_z_m=1.391568877 grip_load_n=92.888018
+checkpoint tick=360 lean_rad=0.547107069 pitch_rad=-0.078760489 bull_z_m=1.411729596 grip_load_n=362.205390
+checkpoint tick=420 lean_rad=0.428992108 pitch_rad=-0.043859821 bull_z_m=1.234735043 grip_load_n=447.648104
+checkpoint tick=480 lean_rad=0.069296423 pitch_rad=-0.054361761 bull_z_m=1.261267450 grip_load_n=249.596352
+checkpoint tick=540 lean_rad=0.098227198 pitch_rad=-0.127604744 bull_z_m=1.437045125 grip_load_n=110.604238
+checkpoint tick=600 lean_rad=0.298312569 pitch_rad=-0.125338020 bull_z_m=1.339934863 grip_load_n=385.120454
+checkpoint tick=660 lean_rad=0.173979479 pitch_rad=-0.022134301 bull_z_m=1.218926701 grip_load_n=244.328045
+checkpoint tick=720 lean_rad=-0.111383842 pitch_rad=-0.038066607 bull_z_m=1.359319388 grip_load_n=80.882113
+checkpoint tick=780 lean_rad=-0.030354569 pitch_rad=-0.053622724 bull_z_m=1.437378119 grip_load_n=42.402614
+checkpoint tick=840 lean_rad=0.673959570 pitch_rad=-0.025001500 bull_z_m=1.265613451 grip_load_n=559.859907
+checkpoint tick=866 lean_rad=1.159259621 pitch_rad=-0.082324640 bull_z_m=1.435317077 grip_load_n=633.482681

@@ -32,6 +32,12 @@ struct RiderBodyParams
     double torso_inertia_kg_m2{18.0};
     double twist_inertia_kg_m2{4.5};
     double fall_angle_rad{1.15};
+    // Fore-aft pendulum (tuning assumptions, not measured values).
+    double fall_pitch_forward_rad{1.0};   // over the bull's head
+    double fall_pitch_back_rad{1.0};      // whipped off the back
+    double pitch_vertical_coupling{0.35}; // share of bull vertical accel the torso feels (hips/legs absorb the rest)
+    double pitch_surge_coupling{1.0};     // bull forward surge tips the torso back
+    double pitch_bull_alpha_coupling{0.75}; // bull pitch acceleration rotates the seat under the torso
     std::uint32_t grip_break_debounce_ticks{3};
 };
 
@@ -43,6 +49,8 @@ struct DynamicsStepReport
     double rider_pelvis_lean_vel_radps{};
     double rider_torso_twist_rad{};
     double rider_torso_twist_vel_radps{};
+    double rider_pelvis_pitch_rad{};
+    double rider_pelvis_pitch_vel_radps{};
     std::vector<Core::RideEvent> emitted_events{};
 };
 
@@ -72,6 +80,11 @@ public:
     [[nodiscard]] double RiderLeanVelRadps() const { return rider_lean_vel_radps_; }
     [[nodiscard]] double RiderTwistRad() const { return rider_twist_rad_; }
     [[nodiscard]] double RiderTwistVelRadps() const { return rider_twist_vel_radps_; }
+    /** Bull speed along its own heading (m/s); what the bull can feel and brake against. */
+    [[nodiscard]] double BullForwardSpeedMps(const Core::RideState& state) const;
+    [[nodiscard]] double RiderPitchRad() const { return rider_pitch_rad_; }
+    [[nodiscard]] double RiderPitchVelRadps() const { return rider_pitch_vel_radps_; }
+    [[nodiscard]] const RiderBodyParams& RiderBody() const { return rider_body_; }
 
 private:
     Core::RideEvent MakeEvent(
@@ -99,6 +112,8 @@ private:
     double rider_lean_vel_radps_{0.0};
     double rider_twist_rad_{0.0};
     double rider_twist_vel_radps_{0.0};
+    double rider_pitch_rad_{0.0};
+    double rider_pitch_vel_radps_{0.0};
 };
 
 } // namespace R8::Dynamics

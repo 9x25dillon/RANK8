@@ -27,6 +27,8 @@ class RANK8_API AR8RideGameMode : public AGameModeBase
 public:
 	AR8RideGameMode();
 
+	virtual void StartPlay() override;
+
 	/** Transition from chute setup into an active eight-second attempt. */
 	UFUNCTION(BlueprintCallable, Category = "RANK8|Ride")
 	void RequestReady();
@@ -55,6 +57,9 @@ public:
 	TObjectPtr<AR8ArenaDirector> ArenaDirector;
 
 protected:
+	/** Spawn the arena and placeholder bull at the first player start when the level has none. */
+	void SpawnRideLabIfMissing();
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Ride")
 	TObjectPtr<UR8RideSessionComponent> RideSession;
 
