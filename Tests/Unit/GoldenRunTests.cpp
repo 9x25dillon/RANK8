@@ -17,6 +17,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <deque>
+#include <memory>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -60,6 +62,37 @@ RideInputCommand FeedbackRider(const R8RideSimulation& sim)
     return in;
 }
 
+/**
+ * Human-paced rider who camps forward over the rope: counter-steers on what it
+ * saw 0.2 s ago, with full forward posture held on top. Stateful, so each
+ * Scenarios() call builds a fresh one.
+ */
+RiderPolicy ForwardCampingRider()
+{
+    struct Seen
+    {
+        double lean, lean_vel, pitch, pitch_vel;
+    };
+    auto history = std::make_shared<std::deque<Seen>>();
+    return [history](const R8RideSimulation& sim, double) {
+        constexpr std::size_t kDelayTicks = 24;
+        const auto& d = sim.Dynamics();
+        history->push_back({d.RiderLeanRad(), d.RiderLeanVelRadps(), d.RiderPitchRad(), d.RiderPitchVelRadps()});
+        RideInputCommand in{};
+        in.grip_request = 1.0F;
+        in.leg_squeeze = 1.0F;
+        in.pelvis_fore_aft = 1.0F;
+        if (history->size() > kDelayTicks)
+        {
+            const Seen& o = (*history)[history->size() - 1 - kDelayTicks];
+            in.pelvis_lateral = static_cast<float>(-(2.0 * o.lean + 0.3 * o.lean_vel));
+            in.pelvis_fore_aft = static_cast<float>(1.0 - (2.0 * o.pitch + 0.3 * o.pitch_vel));
+            history->pop_front();
+        }
+        return in;
+    };
+}
+
 struct Scenario
 {
     const char* name;
@@ -98,6 +131,9 @@ std::vector<Scenario> Scenarios()
                 in.pelvis_fore_aft = 0.0F;
                 return in;
             }},
+
+        {"nose_dive_over_front", "Human-paced rider camping forward is thrown over the front by a nose-dive plant.", 6,
+            ForwardCampingRider()},
 
         {"late_slip", "Feedback rider stops squeezing and correcting at 6.5 s.", 1,
             [](const R8RideSimulation& sim, double t) {
@@ -400,6 +436,18 @@ void CheckScenarioIntent(const Scenario& scenario, const RunRecord& run)
         {
             Fail("fore_aft_slip: expected a fore-aft buck-off, got " + std::string(ReasonName(reason)) +
                 " with lean " + std::to_string(run.final_lean_rad) + " pitch " + std::to_string(run.final_pitch_rad));
+        }
+    }
+    else if (name == "nose_dive_over_front")
+    {
+        R8::BullAI::R8BullPolicy bull(scenario.bull_seed, R8::BullAI::BullProfileParams{});
+        const bool bull_nose_diving =
+            bull.EvaluateTick(run.evaluation.official_tick, t, true).action == R8::BullAI::BullActionKind::NoseDive;
+        const bool fell_forward = run.final_pitch_rad >= 0.99 && std::abs(run.final_lean_rad) < 1.15;
+        if (reason != RideOutcomeReason::RiderGroundContactBeforeHorn || !fell_forward || !bull_nose_diving)
+        {
+            Fail("nose_dive_over_front: expected a forward fall during a nose-dive, got " + std::string(ReasonName(reason)) +
+                " pitch " + std::to_string(run.final_pitch_rad) + (bull_nose_diving ? "" : " (bull not nose-diving)"));
         }
     }
     else if (name == "late_slip")

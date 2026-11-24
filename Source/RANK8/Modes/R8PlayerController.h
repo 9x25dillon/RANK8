@@ -51,6 +51,10 @@ public:
 	UFUNCTION(Exec)
 	void R8Reset() { OnResetToChute(); }
 
+	/** Console: draw bull seed N and return to the chute (seed 1 never nose-dives; try 6). */
+	UFUNCTION(Exec)
+	void R8Seed(int32 BullSeed);
+
 	/** Gamepad stick dead zone (radial, 0..1). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RANK8|Input", meta = (ClampMin = 0, ClampMax = 0.9))
 	float StickDeadZone = 0.15f;

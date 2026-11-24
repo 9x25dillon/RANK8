@@ -244,6 +244,18 @@ void AR8PlayerController::OnResetToChute()
 	}
 }
 
+void AR8PlayerController::R8Seed(int32 BullSeed)
+{
+	AR8RideGameMode* RideGM = GetRideGameMode();
+	if (!RideGM || !RideGM->GetRideSession())
+	{
+		return;
+	}
+	RideGM->GetRideSession()->BullSeed = FMath::Max(1, BullSeed);
+	OnResetToChute();
+	UE_LOG(LogRANK8, Log, TEXT("RANK8: Bull seed set to %d."), FMath::Max(1, BullSeed));
+}
+
 void AR8PlayerController::OnToggleTelemetry()
 {
 	bShowTelemetry = !bShowTelemetry;

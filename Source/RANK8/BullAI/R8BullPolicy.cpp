@@ -42,7 +42,8 @@ double R8BullPolicy::DeterministicUnit(std::uint64_t salt) const
 BullActuatorCommand R8BullPolicy::EvaluateTick(
     std::uint64_t simulation_tick,
     double sim_time_s,
-    bool is_grounded) const
+    bool is_grounded,
+    double forward_speed_mps) const
 {
     BullActuatorCommand cmd{};
     if (simulation_tick == 0)
@@ -59,7 +60,9 @@ BullActuatorCommand R8BullPolicy::EvaluateTick(
     double spin_sign = 0.0;
     if (phase_roll < 0.45)
     {
-        cmd.action = BullActionKind::BuckCycle;
+        // Separate draw so adding nose-dives leaves every other phase untouched.
+        const bool nose_dive = DeterministicUnit(phase_index + 131ULL) < params_.nose_dive_share;
+        cmd.action = nose_dive ? BullActionKind::NoseDive : BullActionKind::BuckCycle;
     }
     else if (phase_roll < 0.85)
     {
@@ -98,6 +101,37 @@ BullActuatorCommand R8BullPolicy::EvaluateTick(
     {
         const double scale = 0.25 + 0.25 * std::clamp(params_.recovery_skill, 0.0, 1.0);
         cmd.ground_push_force_n.value.z = params_.max_buck_force_n * scale * 0.25;
+        return cmd;
+    }
+
+    if (cmd.action == BullActionKind::NoseDive)
+    {
+        // One 1.5 s phase: lunge forward, then plant the front end and stop.
+        // Finishing with the plant (instead of being cut off mid-lunge by the
+        // next phase) keeps the stop part of the action, under its limits.
+        constexpr double kGravity = 9.80665;
+        constexpr double kPhaseS = 1.5;
+        constexpr double kLungeS = 0.9;
+        constexpr double kStopTimeS = 0.25; // shed the forward speed over about a quarter second
+        const double t_in_phase = sim_time_s - static_cast<double>(phase_index) * kPhaseS;
+        if (t_in_phase < kLungeS)
+        {
+            // Lunge: sustained forward drive while the bull keeps hopping.
+            cmd.ground_push_force_n.value.x = params_.max_buck_force_n * params_.nose_dive_surge_share * phase_amp;
+            cmd.ground_push_force_n.value.z = params_.max_buck_force_n * 0.4 * phase_amp * buck_wave;
+        }
+        else
+        {
+            // Plant: brake no harder than friction allows and never past a standstill,
+            // while the front end drops (+pitch about SI +Y is nose-down).
+            const double friction_cap_n = params_.dirt_friction_coeff * params_.mass_kg * kGravity;
+            const double decel_cap_n = params_.nose_dive_max_brake_decel_mps2 * params_.mass_kg;
+            const double stop_n = params_.mass_kg * std::max(0.0, forward_speed_mps) / kStopTimeS;
+            cmd.ground_push_force_n.value.x = -std::min({friction_cap_n, decel_cap_n, stop_n}) * phase_amp;
+            const double plant_progress = std::clamp((t_in_phase - kLungeS) / (kPhaseS - kLungeS), 0.0, 1.0);
+            cmd.body_torque_nm.value.y = params_.max_pitch_torque_nm * phase_amp * std::sin(plant_progress * kTwoPi * 0.5);
+        }
+        cmd.body_torque_nm.value.x = 0.3 * params_.max_roll_torque_nm * phase_amp * roll_wave;
         return cmd;
     }
 

@@ -10,6 +10,7 @@
 //   roll=<max_roll_torque_nm>  yaw=<max_yaw_torque_nm>  pitch_torque=<max_pitch_torque_nm>
 //   vcouple=<pitch_vertical_coupling>  surge=<pitch_surge_coupling>
 //   palpha=<pitch_bull_alpha_coupling>  pkp=<pitch_kp_nm_per_rad>
+//   nose_share=<nose_dive_share>  nose_decel=<nose_dive_max_brake_decel_mps2>  nose_surge=<nose_dive_surge_share>
 //
 // Balance targets (see Docs/physics/balance.md):
 //   none, squeeze_only           <= 2% qualify  (no degenerate wins)
@@ -17,9 +18,11 @@
 //   expert                       >= 75% qualify (skill is rewarded)
 //   ace > expert > human_200ms > slow_350ms > squeeze_only, and
 //   expert > expert_no_legs      (squeeze helps, it doesn't carry)
+//   forward_200ms is thrown forward at least 5 times (nose-dives punish camping forward)
 
 #include "Sim/R8RideSimulation.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -48,6 +51,7 @@ struct Archetype
     double kd;            // counter-steer gain on lean / pitch rate
     float legs;           // held leg squeeze
     std::size_t delay;    // reaction delay in ticks (120 Hz)
+    float fore_bias = 0.0F; // held fore-aft posture on top of the counter-steer (+ = forward)
 };
 
 const Archetype kArchetypes[] = {
@@ -58,13 +62,42 @@ const Archetype kArchetypes[] = {
     {"expert_no_legs", 2.0, 0.3, 0.0F, 0},
     {"human_200ms", 2.0, 0.3, 1.0F, 24},
     {"slow_350ms", 2.0, 0.3, 1.0F, 42},
+    {"forward_200ms", 2.0, 0.3, 1.0F, 24, 1.0F}, // human who camps forward over the rope
+};
+
+enum class Fall
+{
+    None,
+    Sideways,
+    Forward,
+    Back,
+    HandOff
 };
 
 struct Result
 {
     bool qualified{};
     double time_s{};
+    Fall fall{Fall::None};
 };
+
+Fall ClassifyFall(const R8RideSimulation& sim)
+{
+    if (sim.Evaluation().qualified)
+    {
+        return Fall::None;
+    }
+    if (sim.Evaluation().reason != R8::Rules::RideOutcomeReason::RiderGroundContactBeforeHorn)
+    {
+        return Fall::HandOff;
+    }
+    const auto& body = sim.Dynamics().RiderBody();
+    if (std::abs(sim.Dynamics().RiderLeanRad()) >= body.fall_angle_rad)
+    {
+        return Fall::Sideways;
+    }
+    return sim.Dynamics().RiderPitchRad() > 0.0 ? Fall::Forward : Fall::Back;
+}
 
 Result Ride(const Archetype& rider, std::uint64_t seed, const R8::Sim::RideSimConfig& base)
 {
@@ -90,10 +123,10 @@ Result Ride(const Archetype& rider, std::uint64_t seed, const R8::Sim::RideSimCo
         in.leg_squeeze = rider.legs;
         // Same counter-steer on both axes: A/D against lean, W/S against pitch.
         in.pelvis_lateral = static_cast<float>(-(rider.kp * obs.lean + rider.kd * obs.lean_vel));
-        in.pelvis_fore_aft = static_cast<float>(-(rider.kp * obs.pitch + rider.kd * obs.pitch_vel));
+        in.pelvis_fore_aft = rider.fore_bias + static_cast<float>(-(rider.kp * obs.pitch + rider.kd * obs.pitch_vel));
         sim.Step(in);
     }
-    return {sim.Evaluation().qualified, sim.Evaluation().official_time_s};
+    return {sim.Evaluation().qualified, sim.Evaluation().official_time_s, ClassifyFall(sim)};
 }
 
 bool ApplyOverride(R8::Sim::RideSimConfig& config, const char* arg)
@@ -122,6 +155,9 @@ bool ApplyOverride(R8::Sim::RideSimConfig& config, const char* arg)
     else if (key == "surge") config.rider_body.pitch_surge_coupling = value;
     else if (key == "palpha") config.rider_body.pitch_bull_alpha_coupling = value;
     else if (key == "pkp") config.rider.pitch_kp_nm_per_rad = value;
+    else if (key == "nose_share") config.bull.nose_dive_share = value;
+    else if (key == "nose_decel") config.bull.nose_dive_max_brake_decel_mps2 = value;
+    else if (key == "nose_surge") config.bull.nose_dive_surge_share = value;
     else return false;
     return true;
 }
@@ -154,20 +190,25 @@ int main(int argc, char** argv)
         }
     }
 
-    std::printf("%-16s %9s %10s\n", "rider", "qualify", "mean_time");
+    std::printf("%-16s %9s %10s %6s %6s %6s %6s\n", "rider", "qualify", "mean_time", "side", "fwd", "back", "hand");
     std::vector<double> rate;
+    std::vector<int> forward_falls;
     for (const Archetype& rider : kArchetypes)
     {
         int qualified = 0;
         double total_time = 0.0;
+        int falls[5] = {};
         for (std::uint64_t seed = 1; seed <= seeds; ++seed)
         {
             const Result r = Ride(rider, seed, config);
             qualified += r.qualified ? 1 : 0;
             total_time += r.time_s;
+            ++falls[static_cast<int>(r.fall)];
         }
         rate.push_back(100.0 * qualified / static_cast<double>(seeds));
-        std::printf("%-16s %8.0f%% %9.2fs\n", rider.name, rate.back(), total_time / static_cast<double>(seeds));
+        std::printf("%-16s %8.0f%% %9.2fs %6d %6d %6d %6d\n", rider.name, rate.back(), total_time / static_cast<double>(seeds),
+            falls[1], falls[2], falls[3], falls[4]);
+        forward_falls.push_back(falls[static_cast<int>(Fall::Forward)]);
     }
 
     if (!check)
@@ -192,6 +233,7 @@ int main(int argc, char** argv)
     expect(expert >= 75.0, "expert rider qualifies less than 75% of seeds");
     expect(ace > expert && expert > human && human > slow && slow > squeeze_only, "skill ordering broken");
     expect(expert > no_legs, "leg squeeze no longer helps the expert");
+    expect(forward_falls[7] >= 5, "nose-dives no longer throw a rider who camps forward (forward_200ms)");
     if (failures == 0)
     {
         std::printf("balance targets met\n");

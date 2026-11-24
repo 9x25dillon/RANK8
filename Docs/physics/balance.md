@@ -90,12 +90,50 @@ fore-aft is currently a "must attend to it" axis rather than a second skill
 test. Scripted riders steer both axes perfectly in parallel; a human working
 two stick axes at once will feel it more than these numbers show.
 
+## 2026-11-24 nose-dive bull action (200 seeds)
+
+`BullActionKind::NoseDive` fills a 1.5 s phase: a sustained forward lunge
+(0.9 s, `nose_dive_surge_share` 0.4 of max buck force, still hopping), then a
+plant: the bull brakes and its front end drops. The brake is capped three
+ways: dirt friction (μ·m·g), `nose_dive_max_brake_decel_mps2` (6 m/s²), and
+the speed the bull actually has (it stops, it never shoves itself backward).
+The policy now receives the bull's forward speed for that. Nose-dives replace
+`nose_dive_share` (35%) of buck phases through a separate seeded draw, so
+spins and recoveries on every seed are unchanged.
+
+| Rider | Before | After | Thrown back / forward |
+|---|---|---|---|
+| ace / expert | 100 / 82% | 100 / 82% | 0 / 0 |
+| human_200ms | 50% | 46% | 14 / 0 |
+| slow_350ms | 25% | 17% | 35 / 2 |
+| forward_200ms (new: camps forward over the rope) | 52% | 18% | 0 / 86 |
+
+The lunge throws late riders back; the plant throws riders who sit too far
+forward over the bull's head. Good riders are untouched. At a lunge share of
+0.5 the action starts beating the expert (72%), so 0.4 was chosen. The
+balance check now also requires `forward_200ms` to be thrown forward at least
+5 times, so forward falls cannot silently disappear again.
+
+New golden `nose_dive_over_front` (seed 6): the forward-camping rider goes
+over the front at 5.975 s, and the check requires the bull to be mid-nose-dive
+at that tick. Seed 1, the game's default bull, never draws a nose-dive, so
+its goldens were unchanged byte for byte. In the Ride Lab use the console
+command `R8Seed 6` to meet one.
+
+The first version used an oscillating surge/brake and showed why the shape
+matters: its own brake was weak (the bull barely moved) and the forward falls
+it caused came from the next phase cutting it off mid-lunge, with dirt drag
+doing the stopping. Ending the action on its own plant fixed that.
+
 ## Findings for later work
 
-- **Nobody is thrown forward.** Every fore-aft fall is backward. Going over
-  the front happens when a bull brakes or drops its front end; the F0 policy
-  never brakes hard, and its surge only pushes forward. A nose-dive / stall
-  bull action would make the forward direction real.
+- **Dirt drag can exceed friction.** The dynamics clamp horizontal drag to
+  μ·(N + m·g) rather than μ·N, so a bull stopping from a lunge can decelerate
+  harder than friction allows. Worth fixing in the dynamics, then re-running
+  the sweep (it will shift every number above).
+- **Phase chopping.** The policy switches action every 1.5 s regardless of
+  what the bull is doing. The design's state machine (entry/exit conditions,
+  dwell times) would remove artefacts like the one above.
 - **Buck force makes rides easier.** Raising `max_buck_force_n` raised every
   archetype's qualify rate, because the bull spends longer airborne and the
   policy only applies torque while grounded. Difficulty should come from roll

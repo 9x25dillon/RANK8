@@ -79,7 +79,7 @@ RideStepResult R8RideSimulation::Step(const Core::RideInputCommand& intent)
 
     // 2. BullPolicy -> RiderController -> Dynamics.
     const BullAI::BullActuatorCommand bull_cmd =
-        bull_policy_.EvaluateTick(tick, sim_time_s, dynamics_.IsBullGrounded());
+        bull_policy_.EvaluateTick(tick, sim_time_s, dynamics_.IsBullGrounded(), dynamics_.BullForwardSpeedMps(state_));
 
     const Rider::RiderActuatorCommand rider_cmd = rider_controller_.ComputeCommand(
         input,

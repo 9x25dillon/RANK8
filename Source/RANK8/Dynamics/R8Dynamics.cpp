@@ -95,6 +95,12 @@ Core::RideEvent R8DynamicsWorld::MakeEvent(
     return ev;
 }
 
+double R8DynamicsWorld::BullForwardSpeedMps(const Core::RideState& state) const
+{
+    return state.bull.linear_velocity_mps.value.x * std::cos(bull_yaw_rad_) +
+        state.bull.linear_velocity_mps.value.y * std::sin(bull_yaw_rad_);
+}
+
 DynamicsStepReport R8DynamicsWorld::Step(
     Core::RideState& state,
     const BullAI::BullActuatorCommand& bull_cmd,

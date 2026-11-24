@@ -80,6 +80,8 @@ public:
     [[nodiscard]] double RiderLeanVelRadps() const { return rider_lean_vel_radps_; }
     [[nodiscard]] double RiderTwistRad() const { return rider_twist_rad_; }
     [[nodiscard]] double RiderTwistVelRadps() const { return rider_twist_vel_radps_; }
+    /** Bull speed along its own heading (m/s); what the bull can feel and brake against. */
+    [[nodiscard]] double BullForwardSpeedMps(const Core::RideState& state) const;
     [[nodiscard]] double RiderPitchRad() const { return rider_pitch_rad_; }
     [[nodiscard]] double RiderPitchVelRadps() const { return rider_pitch_vel_radps_; }
     [[nodiscard]] const RiderBodyParams& RiderBody() const { return rider_body_; }
