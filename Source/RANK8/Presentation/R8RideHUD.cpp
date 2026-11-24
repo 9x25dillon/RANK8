@@ -96,7 +96,8 @@ void AR8RideHUD::DrawClockAndOutcome(const AR8RideGameMode& RideGM, const UR8Rid
 	}
 
 	UFont* BigFont = GEngine->GetLargeFont();
-	const FString Clock = FString::Printf(TEXT("%.2f"), Seconds);
+	// Truncate, never round: a 7.995 s buck-off must not read "8.00".
+	const FString Clock = FString::Printf(TEXT("%.2f"), FMath::FloorToDouble(Seconds * 100.0) / 100.0);
 	const float ClockScale = 3.0f * UiScale;
 	float W = 0.0f;
 	float H = 0.0f;
@@ -164,7 +165,11 @@ void AR8RideHUD::DrawPromptLine(const AR8RideGameMode& RideGM)
 	float W = 0.0f;
 	float H = 0.0f;
 	GetTextSize(Prompt, W, H, Font, UiScale);
-	DrawText(Prompt, kDim, Canvas->ClipX * 0.5f - W * 0.5f, Canvas->ClipY - H - 24.0f * UiScale, Font, UiScale);
+	const float PromptX = Canvas->ClipX * 0.5f - W * 0.5f;
+	const float PromptY = Canvas->ClipY - H - 24.0f * UiScale;
+	const float Pad = 8.0f * UiScale;
+	DrawRect(kPanel, PromptX - Pad, PromptY - Pad * 0.5f, W + Pad * 2.0f, H + Pad);
+	DrawText(Prompt, kText, PromptX, PromptY, Font, UiScale);
 }
 
 float AR8RideHUD::DrawBar(float X, float Y, const FString& Label, const FString& ValueText, float Fraction, const FLinearColor& FillColor)

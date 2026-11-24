@@ -9,6 +9,7 @@
 #include "InputModifiers.h"
 #include "Modes/R8RideGameMode.h"
 #include "Modes/R8RideSessionComponent.h"
+#include "Presentation/R8BullActor.h"
 #include "Presentation/R8InputSampler.h"
 #include "Presentation/R8RiderCharacter.h"
 #include "RANK8.h"
@@ -36,13 +37,14 @@ void MapKeyTo2D(UInputMappingContext* Ctx, const UInputAction* Action, const FKe
 	}
 }
 
-void MapAnalog(UInputMappingContext* Ctx, const UInputAction* Action, const FKey& Key, float DeadZone, EDeadZoneType Type)
+FEnhancedActionKeyMapping& MapAnalog(UInputMappingContext* Ctx, const UInputAction* Action, const FKey& Key, float DeadZone, EDeadZoneType Type)
 {
 	FEnhancedActionKeyMapping& Mapping = Ctx->MapKey(Action, Key);
 	UInputModifierDeadZone* DeadZoneMod = NewObject<UInputModifierDeadZone>(Ctx);
 	DeadZoneMod->LowerThreshold = DeadZone;
 	DeadZoneMod->Type = Type;
 	Mapping.Modifiers.Add(DeadZoneMod);
+	return Mapping;
 }
 } // namespace
 
@@ -77,12 +79,19 @@ void AR8PlayerController::BuildInputMapping()
 	MapKeyTo2D(Ctx, PelvisAction, EKeys::S, true, true);
 	MapAnalog(Ctx, PelvisAction, EKeys::Gamepad_Left2D, StickDeadZone, EDeadZoneType::Radial);
 
-	// Torso: X = twist (right +), Y = extension (up +).
-	MapKeyTo2D(Ctx, TorsoAction, EKeys::Right, false, false);
-	MapKeyTo2D(Ctx, TorsoAction, EKeys::Left, false, true);
+	// Torso: X = SI twist (+ = counter-clockwise from above, i.e. LEFT), Y = extension (up +).
+	// So Left arrow / stick-left give +X and Right gives -X.
+	MapKeyTo2D(Ctx, TorsoAction, EKeys::Left, false, false);
+	MapKeyTo2D(Ctx, TorsoAction, EKeys::Right, false, true);
 	MapKeyTo2D(Ctx, TorsoAction, EKeys::Up, true, false);
 	MapKeyTo2D(Ctx, TorsoAction, EKeys::Down, true, true);
-	MapAnalog(Ctx, TorsoAction, EKeys::Gamepad_Right2D, StickDeadZone, EDeadZoneType::Radial);
+	{
+		FEnhancedActionKeyMapping& Stick = MapAnalog(Ctx, TorsoAction, EKeys::Gamepad_Right2D, StickDeadZone, EDeadZoneType::Radial);
+		UInputModifierNegate* FlipX = NewObject<UInputModifierNegate>(Ctx);
+		FlipX->bY = false;
+		FlipX->bZ = false;
+		Stick.Modifiers.Add(FlipX);
+	}
 
 	Ctx->MapKey(LegSqueezeAction, EKeys::SpaceBar);
 	MapAnalog(Ctx, LegSqueezeAction, EKeys::Gamepad_LeftTriggerAxis, TriggerDeadZone, EDeadZoneType::Axial);
@@ -170,6 +179,10 @@ void AR8PlayerController::WireRiderIntoSession()
 	{
 		Session->RiderCharacter = Rider;
 		UE_LOG(LogRANK8, Log, TEXT("RANK8: Possessed rider %s wired into ride session."), *Rider->GetName());
+	}
+	if (Session->RiderCharacter == Rider && Session->BullActor)
+	{
+		Rider->MountOnBull(Session->BullActor);
 	}
 }
 

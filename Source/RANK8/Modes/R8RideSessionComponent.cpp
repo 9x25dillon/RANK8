@@ -115,6 +115,16 @@ void UR8RideSessionComponent::ResetSession()
 	DynamicsWorld.Reset(RideState);
 	StepAccumulatorSeconds = 0.0;
 
+	// Snap presentation back to the start pose.
+	if (BullActor)
+	{
+		BullActor->ApplyCoreBodyState(RideState.bull);
+	}
+	if (RiderCharacter)
+	{
+		RiderCharacter->ApplySimulatedPosture(0.0f, 0.0f);
+	}
+
 	if (UWorld* World = GetWorld())
 	{
 		if (UR8ReplaySubsystem* Replay = World->GetSubsystem<UR8ReplaySubsystem>())

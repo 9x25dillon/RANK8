@@ -19,7 +19,7 @@ class UR8InputSampler;
  * gamepad are both first-class (design doc §5.1):
  *
  *   Pelvis lean / fore-aft  : A/D, W/S          | Left stick
- *   Torso twist / extension : Left/Right, Up/Down | Right stick
+ *   Torso twist / extension : Left/Right, Up/Down | Right stick (right = turn right)
  *   Leg squeeze             : Space             | Left trigger
  *   Open riding hand        : F                 | Right trigger
  *   Chute ready             : Enter             | A / South
@@ -42,6 +42,14 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "RANK8|Input")
 	bool IsTelemetryVisible() const { return bShowTelemetry; }
+
+	/** Console: same as the Ready button (start, or retry after a ride). */
+	UFUNCTION(Exec)
+	void R8Ready() { OnReady(); }
+
+	/** Console: same as the back-to-chute button. */
+	UFUNCTION(Exec)
+	void R8Reset() { OnResetToChute(); }
 
 	/** Gamepad stick dead zone (radial, 0..1). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RANK8|Input", meta = (ClampMin = 0, ClampMax = 0.9))
