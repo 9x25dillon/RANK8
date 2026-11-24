@@ -47,7 +47,7 @@ void Fail(const std::string& message)
 
 using RiderPolicy = std::function<RideInputCommand(const R8RideSimulation&, double t)>;
 
-/** Competent rider: squeezes and counter-leans against lean angle and rate. */
+/** Competent rider: squeezes and counter-steers lean and pitch against angle and rate. */
 RideInputCommand FeedbackRider(const R8RideSimulation& sim)
 {
     RideInputCommand in{};
@@ -55,6 +55,8 @@ RideInputCommand FeedbackRider(const R8RideSimulation& sim)
     in.leg_squeeze = 1.0F;
     in.pelvis_lateral = static_cast<float>(
         -(2.0 * sim.Dynamics().RiderLeanRad() + 0.3 * sim.Dynamics().RiderLeanVelRadps()));
+    in.pelvis_fore_aft = static_cast<float>(
+        -(2.0 * sim.Dynamics().RiderPitchRad() + 0.3 * sim.Dynamics().RiderPitchVelRadps()));
     return in;
 }
 
@@ -90,6 +92,13 @@ std::vector<Scenario> Scenarios()
                 return in;
             }},
 
+        {"fore_aft_slip", "Rider squeezes and balances sideways but never corrects fore-aft.", 1,
+            [](const R8RideSimulation& sim, double) {
+                RideInputCommand in = FeedbackRider(sim);
+                in.pelvis_fore_aft = 0.0F;
+                return in;
+            }},
+
         {"late_slip", "Feedback rider stops squeezing and correcting at 6.5 s.", 1,
             [](const R8RideSimulation& sim, double t) {
                 RideInputCommand in = FeedbackRider(sim);
@@ -110,6 +119,7 @@ struct Checkpoint
 {
     std::uint64_t tick{};
     double lean_rad{};
+    double pitch_rad{};
     double bull_z_m{};
     double grip_load_n{};
 };
@@ -121,6 +131,8 @@ struct RunRecord
     std::vector<Checkpoint> checkpoints;
     R8::Rules::RideEvaluationResult evaluation;
     std::vector<R8::Core::RideEvent> events;
+    double final_lean_rad{};
+    double final_pitch_rad{};
 };
 
 constexpr std::uint64_t kCheckpointEvery = 60; // every 0.5 s at 120 Hz
@@ -145,7 +157,8 @@ RunRecord Run(std::uint64_t bull_seed, const std::function<RideInputCommand(cons
         if (tick % kCheckpointEvery == 0 || step.completed_this_step)
         {
             record.checkpoints.push_back(
-                {tick, sim.Dynamics().RiderLeanRad(), sim.State().bull.position_m.value.z, sim.State().grip_load_n});
+                {tick, sim.Dynamics().RiderLeanRad(), sim.Dynamics().RiderPitchRad(), sim.State().bull.position_m.value.z,
+                    sim.State().grip_load_n});
         }
     }
     if (sim.IsActive())
@@ -155,6 +168,8 @@ RunRecord Run(std::uint64_t bull_seed, const std::function<RideInputCommand(cons
 
     record.evaluation = sim.Evaluation();
     record.events = sim.Events();
+    record.final_lean_rad = sim.Dynamics().RiderLeanRad();
+    record.final_pitch_rad = sim.Dynamics().RiderPitchRad();
     return record;
 }
 
@@ -236,16 +251,16 @@ std::vector<std::string> ExactLines(const Scenario& scenario, const RunRecord& r
 std::string CheckpointLine(const Checkpoint& cp)
 {
     char buffer[160];
-    std::snprintf(buffer, sizeof(buffer), "checkpoint tick=%llu lean_rad=%.9f bull_z_m=%.9f grip_load_n=%.6f",
-        static_cast<unsigned long long>(cp.tick), cp.lean_rad, cp.bull_z_m, cp.grip_load_n);
+    std::snprintf(buffer, sizeof(buffer), "checkpoint tick=%llu lean_rad=%.9f pitch_rad=%.9f bull_z_m=%.9f grip_load_n=%.6f",
+        static_cast<unsigned long long>(cp.tick), cp.lean_rad, cp.pitch_rad, cp.bull_z_m, cp.grip_load_n);
     return buffer;
 }
 
 bool ParseCheckpoint(const std::string& line, Checkpoint& out)
 {
     unsigned long long tick = 0;
-    if (std::sscanf(line.c_str(), "checkpoint tick=%llu lean_rad=%lf bull_z_m=%lf grip_load_n=%lf",
-            &tick, &out.lean_rad, &out.bull_z_m, &out.grip_load_n) != 4)
+    if (std::sscanf(line.c_str(), "checkpoint tick=%llu lean_rad=%lf pitch_rad=%lf bull_z_m=%lf grip_load_n=%lf",
+            &tick, &out.lean_rad, &out.pitch_rad, &out.bull_z_m, &out.grip_load_n) != 5)
     {
         return false;
     }
@@ -333,6 +348,7 @@ void CompareGolden(const Scenario& scenario, const RunRecord& run)
         const Checkpoint& a = run.checkpoints[i];
         const bool same = g.tick == a.tick &&
             std::abs(g.lean_rad - a.lean_rad) <= kTolerance &&
+            std::abs(g.pitch_rad - a.pitch_rad) <= kTolerance &&
             std::abs(g.bull_z_m - a.bull_z_m) <= kTolerance &&
             std::abs(g.grip_load_n - a.grip_load_n) <= kTolerance * std::max(1.0, std::abs(g.grip_load_n));
         if (!same)
@@ -376,6 +392,16 @@ void CheckScenarioIntent(const Scenario& scenario, const RunRecord& run)
                 " at tick " + std::to_string(run.evaluation.official_tick));
         }
     }
+    else if (name == "fore_aft_slip")
+    {
+        // Sideways balance is handled, so the fall has to come from the fore-aft axis.
+        const bool fell_fore_aft = std::abs(run.final_pitch_rad) >= 0.99 && std::abs(run.final_lean_rad) < 1.15;
+        if (reason != RideOutcomeReason::RiderGroundContactBeforeHorn || !fell_fore_aft)
+        {
+            Fail("fore_aft_slip: expected a fore-aft buck-off, got " + std::string(ReasonName(reason)) +
+                " with lean " + std::to_string(run.final_lean_rad) + " pitch " + std::to_string(run.final_pitch_rad));
+        }
+    }
     else if (name == "late_slip")
     {
         if (reason != RideOutcomeReason::RiderGroundContactBeforeHorn || t < 6.5 || t >= 8.0)
@@ -400,7 +426,7 @@ bool SameState(const R8::Core::RideState& a, const R8::Core::RideState& b)
     return a.simulation_tick == b.simulation_tick && a.phase == b.phase && same_body(a.bull, b.bull) &&
         same_body(a.rider, b.rider) && a.riding_hand_attached == b.riding_hand_attached &&
         a.grip_load_n == b.grip_load_n && a.grip_capacity_n == b.grip_capacity_n &&
-        a.balance_error_rad == b.balance_error_rad;
+        a.balance_error_rad == b.balance_error_rad && a.balance_pitch_rad == b.balance_pitch_rad;
 }
 
 bool SameEvents(const std::vector<R8::Core::RideEvent>& a, const std::vector<R8::Core::RideEvent>& b)
@@ -492,6 +518,6 @@ int main(int argc, char** argv)
         std::cerr << failures << " golden-run failure(s)\n";
         return 1;
     }
-    std::cout << "RANK8 golden runs passed (4 scenarios + same-seed replay)\n";
+    std::cout << "RANK8 golden runs passed (" << Scenarios().size() << " scenarios + same-seed replay)\n";
     return 0;
 }

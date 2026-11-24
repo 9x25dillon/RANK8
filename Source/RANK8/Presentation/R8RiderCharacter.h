@@ -29,9 +29,12 @@ class RANK8_API AR8RiderCharacter : public ACharacter
 public:
 	AR8RiderCharacter();
 
-	/** Apply simulated pelvis lean and torso twist (radians, SI: +lean = right, +twist = left/CCW from above). */
+	/**
+	 * Apply simulated posture (radians, SI): +lean = right, +twist = left/CCW from above,
+	 * +pitch = torso toward the bull's head.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "RANK8|Rider")
-	void ApplySimulatedPosture(float PelvisLeanRad, float TorsoTwistRad);
+	void ApplySimulatedPosture(float PelvisLeanRad, float TorsoTwistRad, float PelvisPitchRad = 0.0f);
 
 	/** Seat the rider on the bull's saddle anchor. Safe to call more than once. */
 	UFUNCTION(BlueprintCallable, Category = "RANK8|Rider")
@@ -83,4 +86,7 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
 	float CurrentTorsoTwistRad = 0.0f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	float CurrentPelvisPitchRad = 0.0f;
 };

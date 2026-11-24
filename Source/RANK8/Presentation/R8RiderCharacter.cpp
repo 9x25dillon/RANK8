@@ -107,15 +107,20 @@ void AR8RiderCharacter::MountOnBull(AR8BullActor* Bull)
 	UE_LOG(LogRANK8, Log, TEXT("RANK8: Rider %s mounted on %s."), *GetName(), *Bull->GetName());
 }
 
-void AR8RiderCharacter::ApplySimulatedPosture(float PelvisLeanRad, float TorsoTwistRad)
+void AR8RiderCharacter::ApplySimulatedPosture(float PelvisLeanRad, float TorsoTwistRad, float PelvisPitchRad)
 {
 	CurrentPelvisLeanRad = PelvisLeanRad;
 	CurrentTorsoTwistRad = TorsoTwistRad;
+	CurrentPelvisPitchRad = PelvisPitchRad;
 
 	// SI is right-handed (+Y left, +Z up); Unreal is +Y right. SI +lean tips the
 	// torso right, which is +Roll in Unreal. SI +twist is counter-clockwise seen
-	// from above, which is -Yaw in Unreal.
-	const FRotator Posture(0.0f, -FMath::RadiansToDegrees(TorsoTwistRad), FMath::RadiansToDegrees(PelvisLeanRad));
+	// from above, which is -Yaw in Unreal. SI +pitch tips the torso forward,
+	// which is -Pitch in Unreal (+Pitch raises the nose, tipping the top back).
+	const FRotator Posture(
+		-FMath::RadiansToDegrees(PelvisPitchRad),
+		-FMath::RadiansToDegrees(TorsoTwistRad),
+		FMath::RadiansToDegrees(PelvisLeanRad));
 
 	if (TorsoPivot)
 	{

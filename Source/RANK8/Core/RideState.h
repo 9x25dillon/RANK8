@@ -36,7 +36,8 @@ struct RideState
     bool free_hand_contact_confirmed{};
     double grip_load_n{};
     double grip_capacity_n{};
-    double balance_error_rad{};
+    double balance_error_rad{};       // lateral lean, + = right
+    double balance_pitch_rad{};       // fore-aft, + = torso toward the bull's head
 };
 
 } // namespace R8::Core

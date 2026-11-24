@@ -15,7 +15,9 @@ RiderActuatorCommand R8RiderController::ComputeCommand(
     double current_lean_rad,
     double current_lean_vel_radps,
     double current_twist_rad,
-    double current_twist_vel_radps) const
+    double current_twist_vel_radps,
+    double current_pitch_rad,
+    double current_pitch_vel_radps) const
 {
     const Core::RideInputCommand clamped = input.Clamped();
 
@@ -30,7 +32,13 @@ RiderActuatorCommand R8RiderController::ComputeCommand(
         params_.twist_kp_nm_per_rad * (target_twist_rad - current_twist_rad) -
         params_.twist_kd_nm_s_per_rad * current_twist_vel_radps;
 
+    const double target_pitch_rad = static_cast<double>(clamped.pelvis_fore_aft) * params_.max_target_pitch_rad;
+    const double raw_pitch_torque =
+        params_.pitch_kp_nm_per_rad * (target_pitch_rad - current_pitch_rad) -
+        params_.pitch_kd_nm_s_per_rad * current_pitch_vel_radps;
+
     RiderActuatorCommand cmd{};
+    cmd.pitch_torque_nm = std::clamp(raw_pitch_torque, -params_.max_pitch_torque_nm, params_.max_pitch_torque_nm);
     cmd.lean_torque_nm = std::clamp(raw_lean_torque, -params_.max_lean_torque_nm, params_.max_lean_torque_nm);
     cmd.twist_torque_nm = std::clamp(raw_twist_torque, -params_.max_twist_torque_nm, params_.max_twist_torque_nm);
     cmd.effective_grip_capacity_n = static_cast<double>(clamped.grip_request) * params_.max_grip_capacity_n;

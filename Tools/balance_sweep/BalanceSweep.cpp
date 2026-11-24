@@ -7,11 +7,12 @@
 // Overrides (all optional) let you try tuning without editing source:
 //   squeeze=<leg_squeeze_damping_bonus>  lean_torque=<max_lean_torque_nm>
 //   kp=<lean_kp_nm_per_rad>  kd=<lean_kd_nm_s_per_rad>  buck=<max_buck_force_n>
-//   roll=<max_roll_torque_nm>  yaw=<max_yaw_torque_nm>
+//   roll=<max_roll_torque_nm>  yaw=<max_yaw_torque_nm>  pitch_torque=<max_pitch_torque_nm>
+//   vcouple=<pitch_vertical_coupling>  surge=<pitch_surge_coupling>
+//   palpha=<pitch_bull_alpha_coupling>  pkp=<pitch_kp_nm_per_rad>
 //
 // Balance targets (see Docs/physics/balance.md):
-//   none, squeeze_only           <= 10% qualify (residual = straight buckers;
-//                                F0 has no fore-aft fall mode)
+//   none, squeeze_only           <= 2% qualify  (no degenerate wins)
 //   ace                          >= 95% qualify (skill ceiling reachable)
 //   expert                       >= 75% qualify (skill is rewarded)
 //   ace > expert > human_200ms > slow_350ms > squeeze_only, and
@@ -36,13 +37,15 @@ struct Observation
 {
     double lean{};
     double lean_vel{};
+    double pitch{};
+    double pitch_vel{};
 };
 
 struct Archetype
 {
     const char* name;
-    double kp;            // counter-lean gain on lean angle
-    double kd;            // counter-lean gain on lean rate
+    double kp;            // counter-steer gain on lean / pitch angle
+    double kd;            // counter-steer gain on lean / pitch rate
     float legs;           // held leg squeeze
     std::size_t delay;    // reaction delay in ticks (120 Hz)
 };
@@ -74,7 +77,8 @@ Result Ride(const Archetype& rider, std::uint64_t seed, const R8::Sim::RideSimCo
     std::deque<Observation> seen;
     while (sim.IsActive())
     {
-        seen.push_back({sim.Dynamics().RiderLeanRad(), sim.Dynamics().RiderLeanVelRadps()});
+        seen.push_back({sim.Dynamics().RiderLeanRad(), sim.Dynamics().RiderLeanVelRadps(),
+            sim.Dynamics().RiderPitchRad(), sim.Dynamics().RiderPitchVelRadps()});
         const Observation obs = seen.size() > rider.delay ? seen[seen.size() - 1 - rider.delay] : Observation{};
         if (seen.size() > rider.delay + 1)
         {
@@ -84,7 +88,9 @@ Result Ride(const Archetype& rider, std::uint64_t seed, const R8::Sim::RideSimCo
         RideInputCommand in{};
         in.grip_request = 1.0F;
         in.leg_squeeze = rider.legs;
+        // Same counter-steer on both axes: A/D against lean, W/S against pitch.
         in.pelvis_lateral = static_cast<float>(-(rider.kp * obs.lean + rider.kd * obs.lean_vel));
+        in.pelvis_fore_aft = static_cast<float>(-(rider.kp * obs.pitch + rider.kd * obs.pitch_vel));
         sim.Step(in);
     }
     return {sim.Evaluation().qualified, sim.Evaluation().official_time_s};
@@ -111,6 +117,11 @@ bool ApplyOverride(R8::Sim::RideSimConfig& config, const char* arg)
     else if (key == "buck") config.bull.max_buck_force_n = value;
     else if (key == "roll") config.bull.max_roll_torque_nm = value;
     else if (key == "yaw") config.bull.max_yaw_torque_nm = value;
+    else if (key == "pitch_torque") config.bull.max_pitch_torque_nm = value;
+    else if (key == "vcouple") config.rider_body.pitch_vertical_coupling = value;
+    else if (key == "surge") config.rider_body.pitch_surge_coupling = value;
+    else if (key == "palpha") config.rider_body.pitch_bull_alpha_coupling = value;
+    else if (key == "pkp") config.rider.pitch_kp_nm_per_rad = value;
     else return false;
     return true;
 }
@@ -175,8 +186,8 @@ int main(int argc, char** argv)
             ++failures;
         }
     };
-    expect(none <= 10.0, "no-input rider qualifies more than 10% of seeds");
-    expect(squeeze_only <= 10.0, "squeeze-only rider qualifies more than 10% of seeds");
+    expect(none <= 2.0, "no-input rider qualifies more than 2% of seeds");
+    expect(squeeze_only <= 2.0, "squeeze-only rider qualifies more than 2% of seeds");
     expect(ace >= 95.0, "ace rider qualifies less than 95% of seeds");
     expect(expert >= 75.0, "expert rider qualifies less than 75% of seeds");
     expect(ace > expert && expert > human && human > slow && slow > squeeze_only, "skill ordering broken");

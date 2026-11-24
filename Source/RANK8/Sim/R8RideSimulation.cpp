@@ -27,7 +27,7 @@ void R8RideSimulation::Begin(const RideSimConfig& config)
     rider_controller_ = Rider::R8RiderController(config_.rider);
     dynamics_ = Dynamics::R8DynamicsWorld(
         Dynamics::DirtContactProfile{},
-        Dynamics::RiderBodyParams{},
+        config_.rider_body,
         config_.bull.mass_kg);
 
     state_ = Core::RideState{};
@@ -86,7 +86,9 @@ RideStepResult R8RideSimulation::Step(const Core::RideInputCommand& intent)
         dynamics_.RiderLeanRad(),
         dynamics_.RiderLeanVelRadps(),
         dynamics_.RiderTwistRad(),
-        dynamics_.RiderTwistVelRadps());
+        dynamics_.RiderTwistVelRadps(),
+        dynamics_.RiderPitchRad(),
+        dynamics_.RiderPitchVelRadps());
 
     result.report = dynamics_.Step(state_, bull_cmd, rider_cmd, input, dt_s_);
     events_.insert(events_.end(), result.report.emitted_events.begin(), result.report.emitted_events.end());

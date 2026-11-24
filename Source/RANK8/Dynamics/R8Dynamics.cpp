@@ -55,6 +55,8 @@ void R8DynamicsWorld::Reset(Core::RideState& state)
     rider_lean_vel_radps_ = 0.0;
     rider_twist_rad_ = 0.0;
     rider_twist_vel_radps_ = 0.0;
+    rider_pitch_rad_ = 0.0;
+    rider_pitch_vel_radps_ = 0.0;
 
     state.bull = Core::BodyState{};
     state.bull.position_m.value = {0.0, 0.0, dirt_.bull_standing_height_m};
@@ -69,6 +71,7 @@ void R8DynamicsWorld::Reset(Core::RideState& state)
     state.grip_load_n = 0.0;
     state.grip_capacity_n = 0.0;
     state.balance_error_rad = 0.0;
+    state.balance_pitch_rad = 0.0;
 }
 
 Core::RideEvent R8DynamicsWorld::MakeEvent(
@@ -199,6 +202,31 @@ DynamicsStepReport R8DynamicsWorld::Step(
     rider_lean_vel_radps_ += lean_alpha * dt_s;
     rider_lean_rad_ += rider_lean_vel_radps_ * dt_s;
 
+    // 3b. Fore-aft pendulum (+pitch = torso toward the bull's head, about SI +Y).
+    // Gravity is amplified by the share of the bull's vertical acceleration the
+    // torso feels; a forward surge and a nose-down pitch rotate the seat out
+    // from under the torso, tipping it back.
+    {
+        const double cy = std::cos(bull_yaw_rad_);
+        const double sy = std::sin(bull_yaw_rad_);
+        const double surge_accel_mps2 = ax * cy + ay * sy;
+        const double effective_g = std::max(0.0, kGravityMps2 + rider_body_.pitch_vertical_coupling * az);
+        const double m_h = rider_body_.torso_mass_kg * rider_body_.torso_com_height_m;
+
+        const double gravity_pitch_nm = m_h * effective_g * std::sin(rider_pitch_rad_);
+        const double pitch_disturbance_nm =
+            -m_h * (rider_body_.pitch_surge_coupling * surge_accel_mps2 +
+                       rider_body_.pitch_bull_alpha_coupling * bull_alpha_y);
+        const double pitch_damping_nm =
+            -(18.0 + rider_cmd.extra_seat_damping_nm_s_per_rad) * rider_pitch_vel_radps_;
+
+        const double pitch_alpha =
+            (rider_cmd.pitch_torque_nm + gravity_pitch_nm + pitch_disturbance_nm + pitch_damping_nm) /
+            rider_body_.torso_inertia_kg_m2;
+        rider_pitch_vel_radps_ += pitch_alpha * dt_s;
+        rider_pitch_rad_ += rider_pitch_vel_radps_ * dt_s;
+    }
+
     const double twist_alpha =
         (rider_cmd.twist_torque_nm - 10.0 * rider_twist_vel_radps_) / rider_body_.twist_inertia_kg_m2;
     rider_twist_vel_radps_ += twist_alpha * dt_s;
@@ -206,12 +234,18 @@ DynamicsStepReport R8DynamicsWorld::Step(
 
     // 4. Riding-hand rope load vs grip capacity with debounced breakaway (R8-012).
     const double dynamic_accel_mag = std::sqrt(ax * ax + ay * ay + std::max(0.0, az) * std::max(0.0, az));
-    const double lean_tension_n = rider_body_.torso_mass_kg * kGravityMps2 * std::abs(std::sin(rider_lean_rad_)) * 1.35;
+    // Leaning sideways or sitting back hangs torso weight on the riding hand;
+    // leaning forward over the rope does not.
+    const double side_load = std::sin(rider_lean_rad_);
+    const double back_load = std::max(0.0, -std::sin(rider_pitch_rad_));
+    const double lean_tension_n =
+        rider_body_.torso_mass_kg * kGravityMps2 * std::sqrt(side_load * side_load + back_load * back_load) * 1.35;
     const double grip_load_n = std::max(0.0, lean_tension_n + rider_body_.torso_mass_kg * dynamic_accel_mag * 0.45);
 
     state.grip_load_n = grip_load_n;
     state.grip_capacity_n = rider_cmd.effective_grip_capacity_n;
     state.balance_error_rad = rider_lean_rad_;
+    state.balance_pitch_rad = rider_pitch_rad_;
 
     if (state.riding_hand_attached)
     {
@@ -238,7 +272,10 @@ DynamicsStepReport R8DynamicsWorld::Step(
     }
 
     // 5. Buck-off / ground-contact check.
-    if (!ground_contact_emitted_ && std::abs(rider_lean_rad_) >= rider_body_.fall_angle_rad)
+    const bool fell_sideways = std::abs(rider_lean_rad_) >= rider_body_.fall_angle_rad;
+    const bool fell_forward = rider_pitch_rad_ >= rider_body_.fall_pitch_forward_rad;
+    const bool fell_back = rider_pitch_rad_ <= -rider_body_.fall_pitch_back_rad;
+    if (!ground_contact_emitted_ && (fell_sideways || fell_forward || fell_back))
     {
         ground_contact_emitted_ = true;
         report.emitted_events.push_back(MakeEvent(
@@ -246,16 +283,18 @@ DynamicsStepReport R8DynamicsWorld::Step(
             sub_order++,
             Core::RideEventType::RiderGroundContact,
             Core::RuleEffect::Disqualify,
-            static_cast<float>(rider_body_.torso_mass_kg * std::abs(rider_lean_vel_radps_))));
+            static_cast<float>(rider_body_.torso_mass_kg *
+                std::sqrt(rider_lean_vel_radps_ * rider_lean_vel_radps_ + rider_pitch_vel_radps_ * rider_pitch_vel_radps_))));
     }
 
     // Update rider world proxy position relative to bull back.
     const double lateral_offset_m = rider_body_.torso_com_height_m * std::sin(rider_lean_rad_);
     const double vertical_offset_m = rider_body_.torso_com_height_m * std::cos(rider_lean_rad_);
-    state.rider.position_m.value.x = state.bull.position_m.value.x;
+    state.rider.position_m.value.x = state.bull.position_m.value.x + rider_body_.torso_com_height_m * std::sin(rider_pitch_rad_);
     state.rider.position_m.value.y = state.bull.position_m.value.y + lateral_offset_m;
     state.rider.position_m.value.z = state.bull.position_m.value.z + vertical_offset_m;
-    state.rider.orientation = QuaternionFromRpy(rider_lean_rad_, bull_pitch_rad_ * 0.5, bull_yaw_rad_ + rider_twist_rad_);
+    state.rider.orientation =
+        QuaternionFromRpy(rider_lean_rad_, bull_pitch_rad_ * 0.5 + rider_pitch_rad_, bull_yaw_rad_ + rider_twist_rad_);
 
     report.bull_grounded = bull_grounded_;
     report.ground_reaction_force_n = normal_force_n;
@@ -263,6 +302,8 @@ DynamicsStepReport R8DynamicsWorld::Step(
     report.rider_pelvis_lean_vel_radps = rider_lean_vel_radps_;
     report.rider_torso_twist_rad = rider_twist_rad_;
     report.rider_torso_twist_vel_radps = rider_twist_vel_radps_;
+    report.rider_pelvis_pitch_rad = rider_pitch_rad_;
+    report.rider_pelvis_pitch_vel_radps = rider_pitch_vel_radps_;
     return report;
 }
 

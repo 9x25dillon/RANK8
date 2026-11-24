@@ -24,6 +24,7 @@ struct RideSimConfig
     std::uint64_t session_seed{1};
     BullAI::BullProfileParams bull{};
     Rider::RiderControlParams rider{};
+    Dynamics::RiderBodyParams rider_body{};
 };
 
 struct RideStepResult

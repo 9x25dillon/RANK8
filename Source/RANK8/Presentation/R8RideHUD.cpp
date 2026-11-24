@@ -106,6 +106,8 @@ void AR8RideHUD::DrawClockAndOutcome(const AR8RideGameMode& RideGM, const UR8Rid
 	float Y = 24.0f * UiScale;
 
 	const float QualSeconds = static_cast<float>(FMath::Max(1, Session.QualificationDurationSeconds));
+	const float ClockPad = 10.0f * UiScale;
+	DrawRect(kPanel, CenterX - W * 0.5f - ClockPad, Y, W + ClockPad * 2.0f, H);
 	DrawText(Clock, kText, CenterX - W * 0.5f, Y, BigFont, ClockScale);
 	Y += H + 4.0f * UiScale;
 
@@ -195,13 +197,14 @@ void AR8RideHUD::DrawTelemetryPanel(const AR8RideGameMode& RideGM, const UR8Ride
 {
 	const R8::Core::RideState& State = Session.GetRideState();
 	// The session builds its dynamics and rider controller from these defaults.
-	const double FallAngleRad = R8::Dynamics::RiderBodyParams{}.fall_angle_rad;
+	const R8::Dynamics::RiderBodyParams Body{};
+	const double FallAngleRad = Body.fall_angle_rad;
 	const double MaxGripN = R8::Rider::RiderControlParams{}.max_grip_capacity_n;
 
 	const float X = 24.0f * UiScale;
 	float Y = 24.0f * UiScale;
 	const float PanelW = 330.0f * UiScale;
-	const float PanelH = 330.0f * UiScale;
+	const float PanelH = 372.0f * UiScale;
 	DrawRect(kPanel, X - 12.0f * UiScale, Y - 12.0f * UiScale, PanelW, PanelH);
 
 	UFont* Font = GEngine->GetSmallFont();
@@ -229,6 +232,15 @@ void AR8RideHUD::DrawTelemetryPanel(const AR8RideGameMode& RideGM, const UR8Ride
 		FString::Printf(TEXT("%+5.1f deg  (falls at %.0f)"),
 			FMath::RadiansToDegrees(State.balance_error_rad), FMath::RadiansToDegrees(FallAngleRad)),
 		LeanFrac, RiskColor(LeanFrac));
+
+	// Fore-aft: measured against whichever fall limit the torso is heading for.
+	const double Pitch = State.balance_pitch_rad;
+	const double PitchLimit = Pitch >= 0.0 ? Body.fall_pitch_forward_rad : Body.fall_pitch_back_rad;
+	const float PitchFrac = static_cast<float>(FMath::Abs(Pitch) / PitchLimit);
+	Y = DrawBar(X, Y, TEXT("Fore / aft"),
+		FString::Printf(TEXT("%+5.1f deg %s (falls at %.0f)"),
+			FMath::RadiansToDegrees(Pitch), Pitch >= 0.0 ? TEXT("fwd") : TEXT("back"), FMath::RadiansToDegrees(PitchLimit)),
+		PitchFrac, RiskColor(PitchFrac));
 
 	DrawText(TEXT("Riding hand"), kDim, X, Y, Font, TextScale);
 	DrawText(State.riding_hand_attached ? TEXT("on the rope") : TEXT("RELEASED"),

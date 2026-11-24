@@ -155,7 +155,8 @@ void UR8RideSessionComponent::StepSimulationFixed()
 	{
 		RiderCharacter->ApplySimulatedPosture(
 			static_cast<float>(StepReport.rider_pelvis_lean_rad),
-			static_cast<float>(StepReport.rider_torso_twist_rad));
+			static_cast<float>(StepReport.rider_torso_twist_rad),
+			static_cast<float>(StepReport.rider_pelvis_pitch_rad));
 	}
 
 	if (UWorld* World = GetWorld())
