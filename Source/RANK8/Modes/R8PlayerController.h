@@ -55,6 +55,10 @@ public:
 	UFUNCTION(Exec)
 	void R8Seed(int32 BullSeed);
 
+	/** Console: replay the last ride (bull and rider posture, including fore-aft pitch). */
+	UFUNCTION(Exec)
+	void R8Replay();
+
 	/** Gamepad stick dead zone (radial, 0..1). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RANK8|Input", meta = (ClampMin = 0, ClampMax = 0.9))
 	float StickDeadZone = 0.15f;

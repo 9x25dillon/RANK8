@@ -43,7 +43,8 @@ namespace
     }
 }
 
-[[nodiscard]] std::string FormatDiagnosis(RideOutcomeReason reason, double time_s)
+[[nodiscard]] std::string FormatDiagnosis(RideOutcomeReason reason, double time_s,
+    Core::RideFallDirection fall = Core::RideFallDirection::None)
 {
     char buffer[192];
     switch (reason)
@@ -58,8 +59,25 @@ namespace
         std::snprintf(buffer, sizeof(buffer), "Confirmed free-hand contact at %.3f s — ride disqualified.", time_s);
         return buffer;
     case RideOutcomeReason::RiderGroundContactBeforeHorn:
-        std::snprintf(buffer, sizeof(buffer), "Rider ground contact detected at %.3f s — buck-off recorded.", time_s);
-        return buffer;
+        switch (fall)
+        {
+        case Core::RideFallDirection::Forward:
+            std::snprintf(buffer, sizeof(buffer), "Thrown forward over the bull's head at %.3f s — buck-off recorded.", time_s);
+            return buffer;
+        case Core::RideFallDirection::Back:
+            std::snprintf(buffer, sizeof(buffer), "Thrown off the back at %.3f s — buck-off recorded.", time_s);
+            return buffer;
+        case Core::RideFallDirection::Left:
+            std::snprintf(buffer, sizeof(buffer), "Fell off the left side at %.3f s — buck-off recorded.", time_s);
+            return buffer;
+        case Core::RideFallDirection::Right:
+            std::snprintf(buffer, sizeof(buffer), "Fell off the right side at %.3f s — buck-off recorded.", time_s);
+            return buffer;
+        case Core::RideFallDirection::None:
+        default:
+            std::snprintf(buffer, sizeof(buffer), "Rider ground contact detected at %.3f s — buck-off recorded.", time_s);
+            return buffer;
+        }
     case RideOutcomeReason::InProgress:
     default:
         return "Ride in progress.";
@@ -94,7 +112,8 @@ RideEvaluationResult R8RulesEvaluator::Evaluate(
             result.official_tick = ev.time.tick;
             result.official_time_s = clock.TimeSecondsAt(ev.time.tick);
             result.evidence_event_ids.push_back(ev.event_id);
-            result.diagnosis = FormatDiagnosis(result.reason, result.official_time_s);
+            result.fall_direction = ev.fall_direction;
+            result.diagnosis = FormatDiagnosis(result.reason, result.official_time_s, ev.fall_direction);
             return result;
         }
 

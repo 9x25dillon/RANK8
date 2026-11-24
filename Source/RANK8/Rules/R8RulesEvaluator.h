@@ -37,6 +37,7 @@ struct RideEvaluationResult
     std::uint32_t ruleset_version{1};
     std::uint32_t assistance_level{0};
     std::vector<std::uint64_t> evidence_event_ids{};
+    Core::RideFallDirection fall_direction{Core::RideFallDirection::None};
     std::string diagnosis{};
 };
 

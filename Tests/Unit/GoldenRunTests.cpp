@@ -245,6 +245,20 @@ const char* EventTypeName(R8::Core::RideEventType type)
     return "Unknown";
 }
 
+const char* FallName(R8::Core::RideFallDirection fall)
+{
+    using R8::Core::RideFallDirection;
+    switch (fall)
+    {
+    case RideFallDirection::None: return "None";
+    case RideFallDirection::Left: return "Left";
+    case RideFallDirection::Right: return "Right";
+    case RideFallDirection::Forward: return "Forward";
+    case RideFallDirection::Back: return "Back";
+    }
+    return "Unknown";
+}
+
 const char* EffectName(R8::Core::RuleEffect effect)
 {
     using R8::Core::RuleEffect;
@@ -273,12 +287,13 @@ std::vector<std::string> ExactLines(const Scenario& scenario, const RunRecord& r
     lines.push_back("diagnosis " + run.evaluation.diagnosis);
     for (const R8::Core::RideEvent& ev : run.events)
     {
-        std::snprintf(buffer, sizeof(buffer), "event id=%llu tick=%llu order=%u type=%s effect=%s",
+        std::snprintf(buffer, sizeof(buffer), "event id=%llu tick=%llu order=%u type=%s effect=%s fall=%s",
             static_cast<unsigned long long>(ev.event_id),
             static_cast<unsigned long long>(ev.time.tick),
             ev.sub_tick_order,
             EventTypeName(ev.type),
-            EffectName(ev.rule_effect));
+            EffectName(ev.rule_effect),
+            FallName(ev.fall_direction));
         lines.emplace_back(buffer);
     }
     return lines;
@@ -404,6 +419,16 @@ void CheckScenarioIntent(const Scenario& scenario, const RunRecord& run)
     const std::string name = scenario.name;
     const double t = run.evaluation.official_time_s;
     const RideOutcomeReason reason = run.evaluation.reason;
+    using R8::Core::RideFallDirection;
+    const RideFallDirection fall = run.evaluation.fall_direction;
+    if (reason == RideOutcomeReason::RiderGroundContactBeforeHorn && fall == RideFallDirection::None)
+    {
+        Fail(name + ": buck-off without a fall direction");
+    }
+    if (reason != RideOutcomeReason::RiderGroundContactBeforeHorn && fall != RideFallDirection::None)
+    {
+        Fail(name + ": fall direction set on a ride that was not a buck-off");
+    }
 
     if (name == "qualify")
     {
@@ -414,9 +439,11 @@ void CheckScenarioIntent(const Scenario& scenario, const RunRecord& run)
     }
     else if (name == "immediate_slip")
     {
-        if (reason != RideOutcomeReason::RiderGroundContactBeforeHorn || t > 1.5)
+        // The rider throws their weight right, so they must come off the right side.
+        if (reason != RideOutcomeReason::RiderGroundContactBeforeHorn || t > 1.5 || fall != RideFallDirection::Right)
         {
-            Fail("immediate_slip: expected a buck-off inside 1.5 s, got " + std::string(ReasonName(reason)) + " at " + std::to_string(t));
+            Fail("immediate_slip: expected a right-side buck-off inside 1.5 s, got " + std::string(ReasonName(reason)) +
+                " (" + FallName(fall) + ") at " + std::to_string(t));
         }
     }
     else if (name == "hand_release")
@@ -431,7 +458,7 @@ void CheckScenarioIntent(const Scenario& scenario, const RunRecord& run)
     else if (name == "fore_aft_slip")
     {
         // Sideways balance is handled, so the fall has to come from the fore-aft axis.
-        const bool fell_fore_aft = std::abs(run.final_pitch_rad) >= 0.99 && std::abs(run.final_lean_rad) < 1.15;
+        const bool fell_fore_aft = fall == RideFallDirection::Back || fall == RideFallDirection::Forward;
         if (reason != RideOutcomeReason::RiderGroundContactBeforeHorn || !fell_fore_aft)
         {
             Fail("fore_aft_slip: expected a fore-aft buck-off, got " + std::string(ReasonName(reason)) +
@@ -443,7 +470,7 @@ void CheckScenarioIntent(const Scenario& scenario, const RunRecord& run)
         R8::BullAI::R8BullPolicy bull(scenario.bull_seed, R8::BullAI::BullProfileParams{});
         const bool bull_nose_diving =
             bull.EvaluateTick(run.evaluation.official_tick, t, true).action == R8::BullAI::BullActionKind::NoseDive;
-        const bool fell_forward = run.final_pitch_rad >= 0.99 && std::abs(run.final_lean_rad) < 1.15;
+        const bool fell_forward = fall == RideFallDirection::Forward;
         if (reason != RideOutcomeReason::RiderGroundContactBeforeHorn || !fell_forward || !bull_nose_diving)
         {
             Fail("nose_dive_over_front: expected a forward fall during a nose-dive, got " + std::string(ReasonName(reason)) +
@@ -452,9 +479,11 @@ void CheckScenarioIntent(const Scenario& scenario, const RunRecord& run)
     }
     else if (name == "late_slip")
     {
-        if (reason != RideOutcomeReason::RiderGroundContactBeforeHorn || t < 6.5 || t >= 8.0)
+        if (reason != RideOutcomeReason::RiderGroundContactBeforeHorn || t < 6.5 || t >= 8.0 ||
+            fall == RideFallDirection::Forward || fall == RideFallDirection::Back)
         {
-            Fail("late_slip: expected a buck-off between 6.5 s and the horn, got " + std::string(ReasonName(reason)) + " at " + std::to_string(t));
+            Fail("late_slip: expected a sideways buck-off between 6.5 s and the horn, got " + std::string(ReasonName(reason)) +
+                " (" + FallName(fall) + ") at " + std::to_string(t));
         }
     }
 }
@@ -486,7 +515,7 @@ bool SameEvents(const std::vector<R8::Core::RideEvent>& a, const std::vector<R8:
     for (std::size_t i = 0; i < a.size(); ++i)
     {
         if (a[i].OrderingKey() != b[i].OrderingKey() || a[i].type != b[i].type || a[i].rule_effect != b[i].rule_effect ||
-            a[i].impulse_n_s != b[i].impulse_n_s)
+            a[i].impulse_n_s != b[i].impulse_n_s || a[i].fall_direction != b[i].fall_direction)
         {
             return false;
         }

@@ -59,3 +59,18 @@ bool UR8ReplaySubsystem::SeekToFrameIndex(int32 FrameIndex, FR8ReplayFrame& OutF
 	OutFrame = Frames[FrameIndex];
 	return true;
 }
+
+bool UR8ReplaySubsystem::AdvancePlayback(FR8ReplayFrame& OutFrame)
+{
+	if (Mode != ER8ReplayMode::PlayingBack || !Frames.IsValidIndex(PlaybackIndex))
+	{
+		Mode = Mode == ER8ReplayMode::PlayingBack ? ER8ReplayMode::Idle : Mode;
+		return false;
+	}
+	OutFrame = Frames[PlaybackIndex++];
+	if (PlaybackIndex >= Frames.Num())
+	{
+		Mode = ER8ReplayMode::Idle;
+	}
+	return true;
+}

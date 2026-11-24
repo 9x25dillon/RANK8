@@ -24,6 +24,17 @@ enum class RideEventSource : std::uint8_t
     Diagnostics
 };
 
+// Which way a rider left the bull (RiderGroundContact only). Sides follow the
+// bull's frame: Left/Right as seen by the rider, Forward = over the head.
+enum class RideFallDirection : std::uint8_t
+{
+    None,
+    Left,
+    Right,
+    Forward,
+    Back
+};
+
 enum class RuleEffect : std::uint8_t
 {
     None,
@@ -53,6 +64,7 @@ struct RideEvent
     std::uint32_t actor_id{};
     float impulse_n_s{};
     float confidence{1.0F};
+    RideFallDirection fall_direction{RideFallDirection::None};
 
     [[nodiscard]] constexpr auto OrderingKey() const
     {

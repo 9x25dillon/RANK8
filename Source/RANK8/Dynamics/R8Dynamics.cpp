@@ -284,13 +284,32 @@ DynamicsStepReport R8DynamicsWorld::Step(
     if (!ground_contact_emitted_ && (fell_sideways || fell_forward || fell_back))
     {
         ground_contact_emitted_ = true;
-        report.emitted_events.push_back(MakeEvent(
+
+        // If two limits are crossed on the same tick, the one furthest past its limit wins.
+        const double side_excess = std::abs(rider_lean_rad_) / rider_body_.fall_angle_rad;
+        const double pitch_excess = rider_pitch_rad_ >= 0.0
+            ? rider_pitch_rad_ / rider_body_.fall_pitch_forward_rad
+            : -rider_pitch_rad_ / rider_body_.fall_pitch_back_rad;
+        Core::RideFallDirection direction = Core::RideFallDirection::None;
+        if (side_excess >= pitch_excess)
+        {
+            // +lean tips the torso right (SI +Y is left).
+            direction = rider_lean_rad_ >= 0.0 ? Core::RideFallDirection::Right : Core::RideFallDirection::Left;
+        }
+        else
+        {
+            direction = rider_pitch_rad_ >= 0.0 ? Core::RideFallDirection::Forward : Core::RideFallDirection::Back;
+        }
+
+        Core::RideEvent contact = MakeEvent(
             state.simulation_tick,
             sub_order++,
             Core::RideEventType::RiderGroundContact,
             Core::RuleEffect::Disqualify,
             static_cast<float>(rider_body_.torso_mass_kg *
-                std::sqrt(rider_lean_vel_radps_ * rider_lean_vel_radps_ + rider_pitch_vel_radps_ * rider_pitch_vel_radps_))));
+                std::sqrt(rider_lean_vel_radps_ * rider_lean_vel_radps_ + rider_pitch_vel_radps_ * rider_pitch_vel_radps_)));
+        contact.fall_direction = direction;
+        report.emitted_events.push_back(contact);
     }
 
     // Update rider world proxy position relative to bull back.

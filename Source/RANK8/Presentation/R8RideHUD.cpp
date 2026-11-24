@@ -9,6 +9,7 @@
 #include "Modes/R8RideSessionComponent.h"
 #include "Presentation/R8InputSampler.h"
 #include "Presentation/R8RiderCharacter.h"
+#include "Replay/R8ReplaySubsystem.h"
 #include "Rider/R8RiderController.h"
 
 namespace
@@ -72,6 +73,22 @@ void AR8RideHUD::DrawHUD()
 	const UR8RideSessionComponent& Session = *RideGM->GetRideSession();
 	DrawClockAndOutcome(*RideGM, Session);
 	DrawPromptLine(*RideGM);
+
+	if (const UR8ReplaySubsystem* Replay = World->GetSubsystem<UR8ReplaySubsystem>())
+	{
+		if (Replay->GetReplayMode() == ER8ReplayMode::PlayingBack)
+		{
+			const FString Tag = FString::Printf(TEXT("REPLAY  %.2f s"),
+				static_cast<double>(Replay->GetPlaybackIndex()) / static_cast<double>(FMath::Max(1, Session.TargetSimulationHz)));
+			float W = 0.0f;
+			float H = 0.0f;
+			GetTextSize(Tag, W, H, GEngine->GetLargeFont(), 1.5f * UiScale);
+			const float X = Canvas->ClipX - W - 32.0f * UiScale;
+			const float Y = 24.0f * UiScale;
+			DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.55f), X - 10.0f * UiScale, Y, W + 20.0f * UiScale, H);
+			DrawText(Tag, FLinearColor(0.95f, 0.70f, 0.15f), X, Y, GEngine->GetLargeFont(), 1.5f * UiScale);
+		}
+	}
 
 	const AR8PlayerController* PC = Cast<AR8PlayerController>(GetOwningPlayerController());
 	if (!PC || PC->IsTelemetryVisible())

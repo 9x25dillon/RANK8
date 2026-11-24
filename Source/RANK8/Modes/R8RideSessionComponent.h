@@ -34,6 +34,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "RANK8|Session")
 	void ResetSession();
 
+	/**
+	 * Play the last ride's recorded frames back onto the bull and rider at real
+	 * speed. Read-only: never touches the simulation, events or score (R8-T010).
+	 * Returns false while a ride is running or when nothing was recorded.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Session")
+	bool StartReplay();
+
 	UFUNCTION(BlueprintPure, Category = "RANK8|Session")
 	bool IsSessionActive() const { return Simulation.IsActive(); }
 
@@ -80,7 +88,10 @@ public:
 
 private:
 	void StepSimulationFixed();
+	void TickReplay(double DeltaSeconds);
+	void ApplyReplayFrame(const struct FR8ReplayFrame& Frame);
 
 	R8::Sim::R8RideSimulation Simulation;
 	double StepAccumulatorSeconds = 0.0;
+	double ReplayAccumulatorSeconds = 0.0;
 };
