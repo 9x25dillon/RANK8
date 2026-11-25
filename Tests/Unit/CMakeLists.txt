@@ -2,6 +2,16 @@ cmake_minimum_required(VERSION 3.20)
 
 project(Rank8CoreUnitTests LANGUAGES CXX)
 
+set(R8_SIM_SOURCES
+    ../../Source/RANK8/Sim/R8RideSimulation.cpp
+    ../../Source/RANK8/Sim/R8ProfileLoader.cpp
+    ../../Source/RANK8/Sim/R8BullBook.cpp
+    ../../Source/RANK8/Core/R8RideClock.cpp
+    ../../Source/RANK8/BullAI/R8BullPolicy.cpp
+    ../../Source/RANK8/Rider/R8RiderController.cpp
+    ../../Source/RANK8/Dynamics/R8Dynamics.cpp
+    ../../Source/RANK8/Rules/R8RulesEvaluator.cpp)
+
 add_executable(rank8_core_contract_tests
     CoreContractsTests.cpp
     ../../Source/RANK8/Core/R8RideClock.cpp)
@@ -18,15 +28,28 @@ endif()
 enable_testing()
 add_test(NAME rank8_core_contracts COMMAND rank8_core_contract_tests)
 
-# R8-014 golden runs: the authoritative F0 pipeline, engine-independent.
+# Subsystem unit tests: BullPolicy FSM, 4-hoof contacts, mu*N drag, free-hand DQ, 100-pt scoring, JSON profiles.
+add_executable(rank8_sim_subsystem_tests
+    SimSubsystemTests.cpp
+    ${R8_SIM_SOURCES})
+
+target_include_directories(rank8_sim_subsystem_tests PRIVATE ../../Source/RANK8)
+target_compile_features(rank8_sim_subsystem_tests PRIVATE cxx_std_20)
+target_compile_definitions(rank8_sim_subsystem_tests PRIVATE
+    R8_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../Data")
+set_target_properties(rank8_sim_subsystem_tests PROPERTIES CXX_EXTENSIONS OFF)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(rank8_sim_subsystem_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_test(NAME rank8_sim_subsystems COMMAND rank8_sim_subsystem_tests)
+
+# R8-014 golden runs: the authoritative pipeline, engine-independent.
 add_executable(rank8_golden_tests
     GoldenRunTests.cpp
-    ../../Source/RANK8/Sim/R8RideSimulation.cpp
-    ../../Source/RANK8/Core/R8RideClock.cpp
-    ../../Source/RANK8/BullAI/R8BullPolicy.cpp
-    ../../Source/RANK8/Rider/R8RiderController.cpp
-    ../../Source/RANK8/Dynamics/R8Dynamics.cpp
-    ../../Source/RANK8/Rules/R8RulesEvaluator.cpp)
+    ${R8_SIM_SOURCES})
 
 target_include_directories(rank8_golden_tests PRIVATE ../../Source/RANK8)
 target_compile_features(rank8_golden_tests PRIVATE cxx_std_20)
@@ -41,17 +64,14 @@ endif()
 
 add_test(NAME rank8_golden_runs COMMAND rank8_golden_tests)
 
-# Balance sweep tool (not a test): Tools/balance_sweep.
+# Balance sweep tool: Tools/balance_sweep.
 add_executable(rank8_balance_sweep
     ../../Tools/balance_sweep/BalanceSweep.cpp
-    ../../Source/RANK8/Sim/R8RideSimulation.cpp
-    ../../Source/RANK8/Core/R8RideClock.cpp
-    ../../Source/RANK8/BullAI/R8BullPolicy.cpp
-    ../../Source/RANK8/Rider/R8RiderController.cpp
-    ../../Source/RANK8/Dynamics/R8Dynamics.cpp
-    ../../Source/RANK8/Rules/R8RulesEvaluator.cpp)
+    ${R8_SIM_SOURCES})
 target_include_directories(rank8_balance_sweep PRIVATE ../../Source/RANK8)
 target_compile_features(rank8_balance_sweep PRIVATE cxx_std_20)
+target_compile_definitions(rank8_balance_sweep PRIVATE
+    R8_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../Data")
 set_target_properties(rank8_balance_sweep PROPERTIES CXX_EXTENSIONS OFF)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(rank8_balance_sweep PRIVATE -Wall -Wextra -Wpedantic -Werror)

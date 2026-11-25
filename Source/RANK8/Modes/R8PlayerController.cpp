@@ -1,4 +1,4 @@
-// RANK//8 — Player controller: keyboard/gamepad -> UR8InputSampler (R8-011)
+// RANK//8 — Player controller: keyboard/gamepad -> UR8InputSampler, cameras, replay & bull selection
 
 #include "Modes/R8PlayerController.h"
 #include "EnhancedInputComponent.h"
@@ -23,13 +23,12 @@ UInputAction* MakeAction(UObject* Outer, const TCHAR* Name, EInputActionValueTyp
 	return Action;
 }
 
-/** Map one digital key onto a 2D axis: +X by default, optionally swizzled to Y and/or negated. */
 void MapKeyTo2D(UInputMappingContext* Ctx, const UInputAction* Action, const FKey& Key, bool bToY, bool bNegate)
 {
 	FEnhancedActionKeyMapping& Mapping = Ctx->MapKey(Action, Key);
 	if (bToY)
 	{
-		Mapping.Modifiers.Add(NewObject<UInputModifierSwizzleAxis>(Ctx)); // default order YXZ
+		Mapping.Modifiers.Add(NewObject<UInputModifierSwizzleAxis>(Ctx));
 	}
 	if (bNegate)
 	{
@@ -64,10 +63,25 @@ void AR8PlayerController::BuildInputMapping()
 	PelvisAction = MakeAction(this, TEXT("IA_R8_Pelvis"), EInputActionValueType::Axis2D);
 	TorsoAction = MakeAction(this, TEXT("IA_R8_Torso"), EInputActionValueType::Axis2D);
 	LegSqueezeAction = MakeAction(this, TEXT("IA_R8_LegSqueeze"), EInputActionValueType::Axis1D);
-	OpenHandAction = MakeAction(this, TEXT("IA_R8_OpenHand"), EInputActionValueType::Axis1D);
+	GripAction = MakeAction(this, TEXT("IA_R8_Grip"), EInputActionValueType::Axis1D);
+	StabilityHoldAction = MakeAction(this, TEXT("IA_R8_StabilityHold"), EInputActionValueType::Axis1D);
+	ReplayAction = MakeAction(this, TEXT("IA_R8_Replay"), EInputActionValueType::Boolean);
+	ReplaySpeedAction = MakeAction(this, TEXT("IA_R8_ReplaySpeed"), EInputActionValueType::Boolean);
 	ReadyAction = MakeAction(this, TEXT("IA_R8_Ready"), EInputActionValueType::Boolean);
+	NewVariationAction = MakeAction(this, TEXT("IA_R8_NewVariation"), EInputActionValueType::Boolean);
 	ResetAction = MakeAction(this, TEXT("IA_R8_Reset"), EInputActionValueType::Boolean);
+	StepLeftAction = MakeAction(this, TEXT("IA_R8_StepLeft"), EInputActionValueType::Boolean);
+	StepRightAction = MakeAction(this, TEXT("IA_R8_StepRight"), EInputActionValueType::Boolean);
+	Bookmark1Action = MakeAction(this, TEXT("IA_R8_Bookmark1"), EInputActionValueType::Boolean);
+	Bookmark2Action = MakeAction(this, TEXT("IA_R8_Bookmark2"), EInputActionValueType::Boolean);
+	Bookmark3Action = MakeAction(this, TEXT("IA_R8_Bookmark3"), EInputActionValueType::Boolean);
+	CameraAction = MakeAction(this, TEXT("IA_R8_Camera"), EInputActionValueType::Boolean);
+	AssistPresetAction = MakeAction(this, TEXT("IA_R8_AssistPreset"), EInputActionValueType::Boolean);
 	TelemetryAction = MakeAction(this, TEXT("IA_R8_Telemetry"), EInputActionValueType::Boolean);
+	ChartAction = MakeAction(this, TEXT("IA_R8_Chart"), EInputActionValueType::Boolean);
+	VectorsAction = MakeAction(this, TEXT("IA_R8_Vectors"), EInputActionValueType::Boolean);
+	ExperienceModeAction = MakeAction(this, TEXT("IA_R8_Mode"), EInputActionValueType::Boolean);
+	BullBookAction = MakeAction(this, TEXT("IA_R8_BullBook"), EInputActionValueType::Boolean);
 
 	RideContext = NewObject<UInputMappingContext>(this, TEXT("IMC_R8_Ride"));
 	UInputMappingContext* Ctx = RideContext;
@@ -79,8 +93,7 @@ void AR8PlayerController::BuildInputMapping()
 	MapKeyTo2D(Ctx, PelvisAction, EKeys::S, true, true);
 	MapAnalog(Ctx, PelvisAction, EKeys::Gamepad_Left2D, StickDeadZone, EDeadZoneType::Radial);
 
-	// Torso: X = SI twist (+ = counter-clockwise from above, i.e. LEFT), Y = extension (up +).
-	// So Left arrow / stick-left give +X and Right gives -X.
+	// Torso & free-arm: X = SI twist (+ = CCW / LEFT), Y = free-arm elevation (+ = raise high, - = drop).
 	MapKeyTo2D(Ctx, TorsoAction, EKeys::Left, false, false);
 	MapKeyTo2D(Ctx, TorsoAction, EKeys::Right, false, true);
 	MapKeyTo2D(Ctx, TorsoAction, EKeys::Up, true, false);
@@ -96,17 +109,52 @@ void AR8PlayerController::BuildInputMapping()
 	Ctx->MapKey(LegSqueezeAction, EKeys::SpaceBar);
 	MapAnalog(Ctx, LegSqueezeAction, EKeys::Gamepad_LeftTriggerAxis, TriggerDeadZone, EDeadZoneType::Axial);
 
-	Ctx->MapKey(OpenHandAction, EKeys::F);
-	MapAnalog(Ctx, OpenHandAction, EKeys::Gamepad_RightTriggerAxis, TriggerDeadZone, EDeadZoneType::Axial);
+	// Hold-to-grip (design §5.1): RT on gamepad; Right Shift, Right Mouse Button, or F on keyboard/mouse.
+	Ctx->MapKey(GripAction, EKeys::RightShift);
+	Ctx->MapKey(GripAction, EKeys::RightMouseButton);
+	Ctx->MapKey(GripAction, EKeys::F);
+	MapAnalog(Ctx, GripAction, EKeys::Gamepad_RightTriggerAxis, TriggerDeadZone, EDeadZoneType::Axial);
+
+	Ctx->MapKey(StabilityHoldAction, EKeys::LeftShift);
+	Ctx->MapKey(StabilityHoldAction, EKeys::Gamepad_LeftShoulder);
+
+	Ctx->MapKey(ReplayAction, EKeys::Tab);
+	Ctx->MapKey(ReplayAction, EKeys::Gamepad_RightShoulder);
+
+	Ctx->MapKey(ReplaySpeedAction, EKeys::V);
+	Ctx->MapKey(ReplaySpeedAction, EKeys::Gamepad_LeftShoulder);
 
 	Ctx->MapKey(ReadyAction, EKeys::Enter);
 	Ctx->MapKey(ReadyAction, EKeys::Gamepad_FaceButton_Bottom);
 
+	Ctx->MapKey(NewVariationAction, EKeys::N);
+	Ctx->MapKey(NewVariationAction, EKeys::Gamepad_FaceButton_Left);
+
 	Ctx->MapKey(ResetAction, EKeys::R);
 	Ctx->MapKey(ResetAction, EKeys::Gamepad_FaceButton_Right);
 
+	Ctx->MapKey(StepLeftAction, EKeys::LeftBracket);
+	Ctx->MapKey(StepLeftAction, EKeys::Gamepad_DPad_Left);
+
+	Ctx->MapKey(StepRightAction, EKeys::RightBracket);
+	Ctx->MapKey(StepRightAction, EKeys::Gamepad_DPad_Right);
+
+	Ctx->MapKey(Bookmark1Action, EKeys::One);
+	Ctx->MapKey(Bookmark2Action, EKeys::Two);
+	Ctx->MapKey(Bookmark3Action, EKeys::Three);
+
+	Ctx->MapKey(CameraAction, EKeys::C);
+	Ctx->MapKey(CameraAction, EKeys::Gamepad_FaceButton_Top);
+
+	Ctx->MapKey(AssistPresetAction, EKeys::G);
+
 	Ctx->MapKey(TelemetryAction, EKeys::F1);
 	Ctx->MapKey(TelemetryAction, EKeys::Gamepad_Special_Left);
+
+	Ctx->MapKey(ChartAction, EKeys::F2);
+	Ctx->MapKey(VectorsAction, EKeys::F3);
+	Ctx->MapKey(ExperienceModeAction, EKeys::M);
+	Ctx->MapKey(BullBookAction, EKeys::B);
 }
 
 void AR8PlayerController::AddMappingContextToPlayer()
@@ -130,10 +178,23 @@ void AR8PlayerController::SetupInputComponent()
 		return;
 	}
 
-	// Axes are polled in PlayerTick; only the discrete actions bind events.
 	Input->BindAction(ReadyAction, ETriggerEvent::Started, this, &AR8PlayerController::OnReady);
+	Input->BindAction(NewVariationAction, ETriggerEvent::Started, this, &AR8PlayerController::OnNewSeedVariation);
 	Input->BindAction(ResetAction, ETriggerEvent::Started, this, &AR8PlayerController::OnResetToChute);
+	Input->BindAction(ReplayAction, ETriggerEvent::Started, this, &AR8PlayerController::OnReplayToggle);
+	Input->BindAction(ReplaySpeedAction, ETriggerEvent::Started, this, &AR8PlayerController::OnLeftBumperOrSpeed);
+	Input->BindAction(StepLeftAction, ETriggerEvent::Started, this, &AR8PlayerController::OnStepLeft);
+	Input->BindAction(StepRightAction, ETriggerEvent::Started, this, &AR8PlayerController::OnStepRight);
+	Input->BindAction(Bookmark1Action, ETriggerEvent::Started, this, &AR8PlayerController::OnBookmark1);
+	Input->BindAction(Bookmark2Action, ETriggerEvent::Started, this, &AR8PlayerController::OnBookmark2);
+	Input->BindAction(Bookmark3Action, ETriggerEvent::Started, this, &AR8PlayerController::OnBookmark3);
+	Input->BindAction(CameraAction, ETriggerEvent::Started, this, &AR8PlayerController::OnCycleCamera);
+	Input->BindAction(AssistPresetAction, ETriggerEvent::Started, this, &AR8PlayerController::OnCycleAssistPreset);
 	Input->BindAction(TelemetryAction, ETriggerEvent::Started, this, &AR8PlayerController::OnToggleTelemetry);
+	Input->BindAction(ChartAction, ETriggerEvent::Started, this, &AR8PlayerController::OnToggleChart);
+	Input->BindAction(VectorsAction, ETriggerEvent::Started, this, &AR8PlayerController::OnToggleVectors);
+	Input->BindAction(ExperienceModeAction, ETriggerEvent::Started, this, &AR8PlayerController::OnCycleExperienceMode);
+	Input->BindAction(BullBookAction, ETriggerEvent::Started, this, &AR8PlayerController::OnToggleBullBook);
 }
 
 void AR8PlayerController::BeginPlay()
@@ -147,7 +208,6 @@ void AR8PlayerController::BeginPlay()
 		SetInputMode(FInputModeGameOnly());
 	}
 
-	// Sample input before the session steps, so a frame's input reaches the same frame's ticks.
 	if (AR8RideGameMode* RideGM = GetRideGameMode())
 	{
 		if (UR8RideSessionComponent* Session = RideGM->GetRideSession())
@@ -190,6 +250,8 @@ void AR8PlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
 
+	GripWrapReminderSeconds = FMath::Max(0.0f, GripWrapReminderSeconds - DeltaTime);
+
 	UR8InputSampler* Sampler = GetRiderSampler();
 	const UEnhancedPlayerInput* Enhanced = Cast<UEnhancedPlayerInput>(PlayerInput);
 	if (!Sampler || !Enhanced || !RideContext)
@@ -200,12 +262,25 @@ void AR8PlayerController::PlayerTick(float DeltaTime)
 	const FVector2D Pelvis = Enhanced->GetActionValue(PelvisAction).Get<FVector2D>();
 	const FVector2D Torso = Enhanced->GetActionValue(TorsoAction).Get<FVector2D>();
 	const float LegSqueeze = Enhanced->GetActionValue(LegSqueezeAction).Get<float>();
-	const float OpenHand = FMath::Clamp(Enhanced->GetActionValue(OpenHandAction).Get<float>(), 0.0f, 1.0f);
+	const float Grip = FMath::Clamp(Enhanced->GetActionValue(GripAction).Get<float>(), 0.0f, 1.0f);
+	const float StabilityHold = Enhanced->GetActionValue(StabilityHoldAction).Get<float>();
 
-	// Two keys on one axis (e.g. A+D) sum to zero; diagonals can exceed 1, so the sampler clamps.
 	Sampler->SetPelvisInput(static_cast<float>(Pelvis.X), static_cast<float>(Pelvis.Y));
 	Sampler->SetTorsoInput(static_cast<float>(Torso.X), static_cast<float>(Torso.Y));
-	Sampler->SetHoldInput(LegSqueeze, 1.0f - OpenHand);
+	Sampler->SetHoldInput(LegSqueeze, Grip);
+
+	if (Grip > 0.15f)
+	{
+		GripWrapReminderSeconds = 0.0f;
+	}
+
+	if (AR8RideGameMode* RideGM = GetRideGameMode())
+	{
+		if (UR8RideSessionComponent* Session = RideGM->GetRideSession())
+		{
+			Session->SetStabilityFocusHeld(RideGM->GetRidePhase() == ER8RidePhase::ActiveRide && StabilityHold > 0.5f);
+		}
+	}
 }
 
 void AR8PlayerController::OnReady()
@@ -216,20 +291,50 @@ void AR8PlayerController::OnReady()
 		return;
 	}
 
+	const UR8InputSampler* Sampler = GetRiderSampler();
+	const bool bGripHeld = Sampler && Sampler->GetSampledInput().GripRequest > 0.15f;
+
 	switch (RideGM->GetRidePhase())
 	{
 	case ER8RidePhase::PreRideChute:
+		if (!bGripHeld)
+		{
+			GripWrapReminderSeconds = 2.5f;
+			UE_LOG(LogRANK8, Log, TEXT("RANK8: Hold grip (RT / R-Shift / RMB / F) to wrap the bull rope before nodding."));
+			return;
+		}
 		RideGM->RequestReady();
 		break;
 	case ER8RidePhase::QualifiedHorn:
 	case ER8RidePhase::BuckOff:
-		// Retry with the same seeds: back to the chute, then straight out.
+		if (UR8RideSessionComponent* Session = RideGM->GetRideSession())
+		{
+			Session->PrepareNextModeAttempt();
+		}
 		RideGM->ResetToChute();
-		RideGM->RequestReady();
+		if (bGripHeld)
+		{
+			RideGM->RequestReady();
+		}
+		else
+		{
+			GripWrapReminderSeconds = 2.5f;
+		}
 		break;
 	default:
 		break;
 	}
+}
+
+void AR8PlayerController::OnNewSeedVariation()
+{
+	AR8RideGameMode* RideGM = GetRideGameMode();
+	if (!RideGM || !RideGM->GetRideSession() || RideGM->GetRidePhase() == ER8RidePhase::ActiveRide)
+	{
+		return;
+	}
+	RideGM->GetRideSession()->BullSeed += 1;
+	OnResetToChute();
 }
 
 void AR8PlayerController::OnResetToChute()
@@ -244,6 +349,103 @@ void AR8PlayerController::OnResetToChute()
 	}
 }
 
+void AR8PlayerController::OnReplayToggle()
+{
+	AR8RideGameMode* RideGM = GetRideGameMode();
+	if (RideGM && RideGM->GetRideSession())
+	{
+		RideGM->GetRideSession()->ToggleReplay();
+	}
+}
+
+void AR8PlayerController::OnLeftBumperOrSpeed()
+{
+	AR8RideGameMode* RideGM = GetRideGameMode();
+	if (!RideGM || !RideGM->GetRideSession() || RideGM->GetRidePhase() == ER8RidePhase::ActiveRide)
+	{
+		return;
+	}
+	RideGM->GetRideSession()->CycleReplaySpeed();
+}
+
+void AR8PlayerController::OnStepLeft()
+{
+	AR8RideGameMode* RideGM = GetRideGameMode();
+	if (!RideGM || !RideGM->GetRideSession())
+	{
+		return;
+	}
+	if (RideGM->GetRidePhase() == ER8RidePhase::PreRideChute)
+	{
+		RideGM->GetRideSession()->CycleBullProfile(-1);
+		OnResetToChute();
+	}
+	else if (RideGM->GetRidePhase() != ER8RidePhase::ActiveRide)
+	{
+		RideGM->GetRideSession()->ScrubReplayFrames(-6); // 50 ms step back
+	}
+}
+
+void AR8PlayerController::OnStepRight()
+{
+	AR8RideGameMode* RideGM = GetRideGameMode();
+	if (!RideGM || !RideGM->GetRideSession())
+	{
+		return;
+	}
+	if (RideGM->GetRidePhase() == ER8RidePhase::PreRideChute)
+	{
+		RideGM->GetRideSession()->CycleBullProfile(1);
+		OnResetToChute();
+	}
+	else if (RideGM->GetRidePhase() != ER8RidePhase::ActiveRide)
+	{
+		RideGM->GetRideSession()->ScrubReplayFrames(6); // 50 ms step forward
+	}
+}
+
+void AR8PlayerController::OnBookmark1()
+{
+	if (AR8RideGameMode* RideGM = GetRideGameMode(); RideGM && RideGM->GetRideSession())
+	{
+		RideGM->GetRideSession()->JumpToReplayBookmark(0);
+	}
+}
+
+void AR8PlayerController::OnBookmark2()
+{
+	if (AR8RideGameMode* RideGM = GetRideGameMode(); RideGM && RideGM->GetRideSession())
+	{
+		RideGM->GetRideSession()->JumpToReplayBookmark(1);
+	}
+}
+
+void AR8PlayerController::OnBookmark3()
+{
+	if (AR8RideGameMode* RideGM = GetRideGameMode(); RideGM && RideGM->GetRideSession())
+	{
+		RideGM->GetRideSession()->JumpToReplayBookmark(2);
+	}
+}
+
+void AR8PlayerController::OnCycleCamera()
+{
+	if (AR8RiderCharacter* Rider = Cast<AR8RiderCharacter>(GetPawn()))
+	{
+		Rider->CycleCameraMode();
+	}
+}
+
+void AR8PlayerController::OnCycleAssistPreset()
+{
+	AR8RideGameMode* RideGM = GetRideGameMode();
+	if (!RideGM || !RideGM->GetRideSession() || RideGM->GetRidePhase() == ER8RidePhase::ActiveRide)
+	{
+		return;
+	}
+	RideGM->GetRideSession()->CycleAssistPreset();
+}
+
 void AR8PlayerController::R8Seed(int32 BullSeed)
 {
 	AR8RideGameMode* RideGM = GetRideGameMode();
@@ -254,6 +456,19 @@ void AR8PlayerController::R8Seed(int32 BullSeed)
 	RideGM->GetRideSession()->BullSeed = FMath::Max(1, BullSeed);
 	OnResetToChute();
 	UE_LOG(LogRANK8, Log, TEXT("RANK8: Bull seed set to %d."), FMath::Max(1, BullSeed));
+}
+
+void AR8PlayerController::R8Bull(const FString& ProfileId)
+{
+	AR8RideGameMode* RideGM = GetRideGameMode();
+	if (!RideGM || !RideGM->GetRideSession())
+	{
+		return;
+	}
+	if (RideGM->GetRideSession()->SelectBullProfile(ProfileId))
+	{
+		OnResetToChute();
+	}
 }
 
 void AR8PlayerController::R8Replay()
@@ -268,6 +483,32 @@ void AR8PlayerController::R8Replay()
 void AR8PlayerController::OnToggleTelemetry()
 {
 	bShowTelemetry = !bShowTelemetry;
+}
+
+void AR8PlayerController::OnToggleChart()
+{
+	bShowChart = !bShowChart;
+}
+
+void AR8PlayerController::OnToggleVectors()
+{
+	bShowVectors = !bShowVectors;
+}
+
+void AR8PlayerController::OnCycleExperienceMode()
+{
+	AR8RideGameMode* RideGM = GetRideGameMode();
+	if (!RideGM || !RideGM->GetRideSession() || RideGM->GetRidePhase() == ER8RidePhase::ActiveRide)
+	{
+		return;
+	}
+	RideGM->GetRideSession()->CycleExperienceMode();
+	OnResetToChute();
+}
+
+void AR8PlayerController::OnToggleBullBook()
+{
+	bShowBullBook = !bShowBullBook;
 }
 
 UR8InputSampler* AR8PlayerController::GetRiderSampler() const

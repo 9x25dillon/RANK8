@@ -4,19 +4,19 @@ scenario nose_dive_over_front
 bull_seed 6
 qualified 0
 reason RiderGroundContactBeforeHorn
-official_tick 717
-diagnosis Thrown forward over the bull's head at 5.975 s — buck-off recorded.
+official_tick 686
+diagnosis Thrown forward over the bull's head at 5.717 s — buck-off recorded.
 event id=1 tick=1 order=0 type=ChuteExit effect=None fall=None
-event id=2 tick=717 order=0 type=RiderGroundContact effect=Disqualify fall=Forward
-checkpoint tick=60 lean_rad=0.159993478 pitch_rad=0.258581928 bull_z_m=1.260375125 grip_load_n=225.214345
-checkpoint tick=120 lean_rad=0.202406408 pitch_rad=0.509242214 bull_z_m=1.428553272 grip_load_n=138.392513
-checkpoint tick=180 lean_rad=0.193136301 pitch_rad=0.630541573 bull_z_m=1.285624372 grip_load_n=304.493975
-checkpoint tick=240 lean_rad=0.556470802 pitch_rad=0.630274148 bull_z_m=1.225012190 grip_load_n=583.572937
-checkpoint tick=300 lean_rad=0.654235975 pitch_rad=0.591227659 bull_z_m=1.463902560 grip_load_n=418.944321
-checkpoint tick=360 lean_rad=0.039921803 pitch_rad=0.598994384 bull_z_m=1.434215797 grip_load_n=27.475941
-checkpoint tick=420 lean_rad=0.104632056 pitch_rad=0.699746498 bull_z_m=1.224426882 grip_load_n=177.875845
-checkpoint tick=480 lean_rad=0.199463997 pitch_rad=0.735103604 bull_z_m=1.278974606 grip_load_n=147.998029
-checkpoint tick=540 lean_rad=0.038649673 pitch_rad=0.617786269 bull_z_m=1.279085368 grip_load_n=153.784695
-checkpoint tick=600 lean_rad=-0.033643931 pitch_rad=0.234075861 bull_z_m=1.287772157 grip_load_n=90.834027
-checkpoint tick=660 lean_rad=-0.106507920 pitch_rad=0.274584602 bull_z_m=1.255561387 grip_load_n=244.859586
-checkpoint tick=717 lean_rad=-0.013726716 pitch_rad=1.009669541 bull_z_m=1.263689035 grip_load_n=39.955264
+event id=2 tick=686 order=0 type=RiderGroundContact effect=Disqualify fall=Forward
+checkpoint tick=60 lean_rad=0.060343302 pitch_rad=0.192194319 bull_z_m=1.247550831 grip_load_n=164.469573
+checkpoint tick=120 lean_rad=0.106756039 pitch_rad=0.506530834 bull_z_m=1.426989393 grip_load_n=73.354201
+checkpoint tick=180 lean_rad=0.138535627 pitch_rad=0.639596531 bull_z_m=1.286323493 grip_load_n=196.320870
+checkpoint tick=240 lean_rad=0.547848667 pitch_rad=0.633255243 bull_z_m=1.224822016 grip_load_n=548.515877
+checkpoint tick=300 lean_rad=0.583044932 pitch_rad=0.570104804 bull_z_m=1.458383384 grip_load_n=379.026034
+checkpoint tick=360 lean_rad=-0.030191589 pitch_rad=0.582751817 bull_z_m=1.402133716 grip_load_n=20.781542
+checkpoint tick=420 lean_rad=0.122697120 pitch_rad=0.752857262 bull_z_m=1.262793035 grip_load_n=95.292153
+checkpoint tick=480 lean_rad=0.223150833 pitch_rad=0.721205320 bull_z_m=1.277768381 grip_load_n=159.768097
+checkpoint tick=540 lean_rad=0.018796864 pitch_rad=0.390670243 bull_z_m=1.300853403 grip_load_n=83.853675
+checkpoint tick=600 lean_rad=-0.037893177 pitch_rad=0.189401757 bull_z_m=1.288450123 grip_load_n=63.735253
+checkpoint tick=660 lean_rad=-0.099382004 pitch_rad=0.750411584 bull_z_m=1.256490601 grip_load_n=120.445018
+checkpoint tick=686 lean_rad=-0.099542225 pitch_rad=1.001022518 bull_z_m=1.264714791 grip_load_n=88.435038

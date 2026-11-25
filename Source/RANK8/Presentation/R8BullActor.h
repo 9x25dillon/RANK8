@@ -1,19 +1,22 @@
-// RANK//8 — Bull presentation actor (driven by simulation state)
+// RANK//8 — Articulated bull presentation actor (driven by authoritative simulation state)
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "BullAI/R8BullPolicy.h"
 #include "Core/RideState.h"
 #include "R8BullActor.generated.h"
 
+class USceneComponent;
 class UStaticMeshComponent;
 class UR8BullProfileData;
 
 /**
- * Presentation adapter for the bull.
+ * Presentation adapter for the bull (design doc §7.2).
  * Simulation state owns authoritative motion; this actor converts SI Core
- * BodyState via R8::Core::ToUnreal and renders the resulting transform.
+ * BodyState via R8::Core::ToUnreal and drives procedural neck, horn, tail,
+ * and four-leg articulation directly from physics telemetry.
  */
 UCLASS()
 class RANK8_API AR8BullActor : public AActor
@@ -23,16 +26,14 @@ class RANK8_API AR8BullActor : public AActor
 public:
 	AR8BullActor();
 
-	/**
-	 * Apply an authoritative transform already converted into Unreal cm/quat space.
-	 * The transform is in simulation space and is placed in the world through SimOrigin.
-	 */
 	UFUNCTION(BlueprintCallable, Category = "RANK8|Bull")
 	void ApplySimulatedTransform(const FVector& LocationCm, const FQuat& Orientation);
 
-	/** World placement of the simulation origin (ground point under the bull's start). */
 	UFUNCTION(BlueprintCallable, Category = "RANK8|Bull")
 	void SetSimOrigin(const FTransform& InSimOrigin) { SimOrigin = InSimOrigin; }
+
+	UFUNCTION(BlueprintPure, Category = "RANK8|Bull")
+	const FTransform& GetSimOrigin() const { return SimOrigin; }
 
 	UFUNCTION(BlueprintPure, Category = "RANK8|Bull")
 	USceneComponent* GetSaddleAnchor() const { return SaddleAnchor; }
@@ -40,18 +41,55 @@ public:
 	/** Convert SI Core BodyState into Unreal space and apply it to this actor. */
 	void ApplyCoreBodyState(const R8::Core::BodyState& BullBody);
 
+	/** Procedural secondary motion (neck/horns, legs/hooves, tail) driven strictly by sim telemetry. */
+	void ApplyArticulation(
+		R8::BullAI::BullActionKind Action,
+		const FVector& AngularVelRadps,
+		uint8 HoofContactMask,
+		double SimTimeSeconds);
+
+	/** Apply distinct visual hide & horn colors per bull identity (R8-037). */
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Bull")
+	void ApplyProfileVisuals(const FString& ProfileId);
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
 	TObjectPtr<USceneComponent> BullRoot;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
 	TObjectPtr<UStaticMeshComponent> ProxyMesh;
 
-	/** Placeholder head; body is ProxyMesh. Engine basic shapes, presentation only. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
+	TObjectPtr<UStaticMeshComponent> ShoulderHumpProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
+	TObjectPtr<UStaticMeshComponent> BullRopeProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
+	TObjectPtr<USceneComponent> NeckPivot;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
 	TObjectPtr<UStaticMeshComponent> HeadProxy;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
+	TObjectPtr<UStaticMeshComponent> LeftHornProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
+	TObjectPtr<UStaticMeshComponent> RightHornProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
+	TObjectPtr<USceneComponent> TailPivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
+	TObjectPtr<UStaticMeshComponent> TailProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
+	TArray<TObjectPtr<USceneComponent>> LegPivots;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
 	TArray<TObjectPtr<UStaticMeshComponent>> LegProxies;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
+	TArray<TObjectPtr<UStaticMeshComponent>> HoofProxies;
 
 	/** Where the rider sits, on top of the body behind the withers. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
@@ -63,9 +101,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RANK8|Bull")
 	FLinearColor HideColor = FLinearColor(0.38f, 0.19f, 0.08f);
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RANK8|Bull")
+	FLinearColor HornColor = FLinearColor(0.86f, 0.82f, 0.72f);
+
 protected:
 	virtual void BeginPlay() override;
 
 private:
+	void RefreshColors();
+
 	FTransform SimOrigin = FTransform::Identity;
 };

@@ -36,7 +36,15 @@ def validate_file(path: Path) -> list[str]:
         if not isinstance(skill, (int, float)) or not (0.0 <= skill <= 1.0):
             errors.append(f"{path}: 'recovery_skill' must be in [0, 1]")
     elif ptype == "rider":
-        for key in ("torso_mass_kg", "torso_com_height_m", "torso_inertia_kg_m2", "max_lean_torque_nm", "max_grip_capacity_n", "fall_angle_rad"):
+        for key in (
+            "torso_mass_kg",
+            "torso_com_height_m",
+            "torso_inertia_kg_m2",
+            "lean_kp_nm_per_rad",
+            "max_lean_torque_nm",
+            "max_grip_capacity_n",
+            "fall_angle_rad",
+        ):
             _check_positive(data, key, path, errors)
     elif ptype == "ruleset":
         for key in ("simulation_hz", "qualification_duration_s"):

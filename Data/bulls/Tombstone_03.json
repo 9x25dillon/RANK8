@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "profile_type": "bull",
+  "identity": "Tombstone_03",
+  "display_name": "Tombstone",
+  "calibration_verified": false,
+  "notes": "Championship eliminator bull (R8-037): heavy frame, violent kicks, aggressive front-end nose-dive plants, and rapid reversals.",
+  "mass_kg": 820.0,
+  "hoof_friction_profile": "Dirt_Default_v1",
+  "max_buck_force_n": 14600.0,
+  "max_pitch_torque_nm": 2950.0,
+  "max_roll_torque_nm": 2250.0,
+  "max_yaw_torque_nm": 2650.0,
+  "buck_frequency_hz": 1.55,
+  "buck_energy_envelope": 1.25,
+  "turn_preference": "right",
+  "recovery_skill": 0.35,
+  "nose_dive_share": 0.45,
+  "nose_dive_max_brake_decel_mps2": 6.8,
+  "nose_dive_surge_share": 0.36
+}

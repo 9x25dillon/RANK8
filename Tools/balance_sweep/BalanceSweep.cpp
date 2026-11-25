@@ -20,6 +20,7 @@
 //   expert > expert_no_legs      (squeeze helps, it doesn't carry)
 //   forward_200ms is thrown forward at least 5 times (nose-dives punish camping forward)
 
+#include "Sim/R8ProfileLoader.h"
 #include "Sim/R8RideSimulation.h"
 
 #include <cmath>
@@ -137,6 +138,20 @@ bool ApplyOverride(R8::Sim::RideSimConfig& config, const char* arg)
         return false;
     }
     const std::string key(arg, eq);
+    if (key == "bull")
+    {
+#ifdef R8_DATA_DIR
+        std::string err;
+        if (!R8::Sim::R8ProfileLoader::LoadSimConfigFromDataRoot(R8_DATA_DIR, eq + 1, config, nullptr, err))
+        {
+            std::fprintf(stderr, "%s\n", err.c_str());
+            return false;
+        }
+        return true;
+#else
+        return false;
+#endif
+    }
     char* end = nullptr;
     const double value = std::strtod(eq + 1, &end);
     if (end == eq + 1 || *end != '\0')
@@ -144,6 +159,7 @@ bool ApplyOverride(R8::Sim::RideSimConfig& config, const char* arg)
         return false; // reject "kp=210 squeeze=15" passed as one argument, "kp=", "kp=abc"
     }
     if (key == "squeeze") config.rider.leg_squeeze_damping_bonus = value;
+    else if (key == "assist") config.assistance_level = static_cast<std::uint32_t>(value);
     else if (key == "lean_torque") config.rider.max_lean_torque_nm = value;
     else if (key == "kp") config.rider.lean_kp_nm_per_rad = value;
     else if (key == "kd") config.rider.lean_kd_nm_s_per_rad = value;

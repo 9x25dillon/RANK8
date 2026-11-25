@@ -1,8 +1,9 @@
-# Unreal generated output
+# Unreal and CMake generated output
 Binaries/
 DerivedDataCache/
 Intermediate/
 Saved/
+build/
 .vs/
 *.sln
 *.suo
@@ -18,4 +19,5 @@ private/
 __pycache__/
 *.pyc
 .venv/
+.qwen/
 .DS_Store

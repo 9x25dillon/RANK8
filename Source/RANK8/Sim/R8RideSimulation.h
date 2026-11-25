@@ -10,6 +10,7 @@
 #include "Rules/R8RulesEvaluator.h"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace R8::Sim
@@ -20,25 +21,40 @@ struct RideSimConfig
     std::uint32_t simulation_hz{120};
     std::uint32_t qualification_duration_s{8};
     std::uint32_t ruleset_version{1};
+    float min_free_hand_confidence{0.8F};
+    std::uint32_t assistance_level{0};
     std::uint64_t bull_seed{1};
     std::uint64_t session_seed{1};
     BullAI::BullProfileParams bull{};
     Rider::RiderControlParams rider{};
     Dynamics::RiderBodyParams rider_body{};
+    Dynamics::DirtContactProfile dirt{};
+};
+
+/** Synchronized replay bookmark for the top destabilizing moments of a ride (§11.2). */
+struct DestabilizingMoment
+{
+    std::uint64_t tick{};
+    double sim_time_s{};
+    double instability_fraction{}; // max(|lean|/limit, |pitch|/limit)
+    BullAI::BullActionKind bull_action{BullAI::BullActionKind::BuckCycle};
+    Core::RideFallDirection dominant_axis{Core::RideFallDirection::None};
+    std::string summary{};
 };
 
 struct RideStepResult
 {
     // The clamped command the step actually used, stamped with its tick and sequence.
     Core::RideInputCommand input{};
+    BullAI::BullActionKind bull_action{BullAI::BullActionKind::ChuteHold};
     Dynamics::DynamicsStepReport report{};
     bool completed_this_step{};
 };
 
 /**
- * One authoritative F0 ride: BullPolicy -> RiderController -> Dynamics -> Rules
- * at a fixed step. Engine-independent, so the Unreal session component and the
- * headless golden-run tests drive exactly the same code.
+ * One authoritative ride: BullPolicy -> RiderController -> Dynamics -> Rules
+ * at a fixed 120 Hz step. Engine-independent, so the Unreal session component
+ * and the headless golden-run / balance-sweep suites drive the exact same code.
  */
 class R8RideSimulation
 {
@@ -62,10 +78,20 @@ public:
     [[nodiscard]] const Core::R8RideClock& Clock() const { return clock_; }
     [[nodiscard]] const Core::RideState& State() const { return state_; }
     [[nodiscard]] const Rules::RideEvaluationResult& Evaluation() const { return evaluation_; }
+    [[nodiscard]] const Rules::RideScoreTelemetry& ScoreTelemetry() const { return score_telemetry_; }
     [[nodiscard]] const std::vector<Core::RideEvent>& Events() const { return events_; }
+    [[nodiscard]] const std::vector<DestabilizingMoment>& TopMoments() const { return top_moments_; }
     [[nodiscard]] const Dynamics::R8DynamicsWorld& Dynamics() const { return dynamics_; }
+    [[nodiscard]] const BullAI::R8BullPolicy& BullPolicy() const { return bull_policy_; }
 
 private:
+    void AccumulateScoreAndBookmarks(
+        std::uint64_t tick,
+        double sim_time_s,
+        BullAI::BullActionKind bull_action,
+        const Core::RideInputCommand& input,
+        const Dynamics::DynamicsStepReport& report);
+
     RideSimConfig config_{};
     Core::R8RideClock clock_{};
     Core::RideState state_{};
@@ -73,8 +99,12 @@ private:
     Rider::R8RiderController rider_controller_{};
     Dynamics::R8DynamicsWorld dynamics_{};
     Rules::RulesetConfig ruleset_{};
+    Rules::RideScoreTelemetry score_telemetry_{};
     Rules::RideEvaluationResult evaluation_{};
     std::vector<Core::RideEvent> events_{};
+    std::vector<DestabilizingMoment> top_moments_{};
+    BullAI::BullActionKind prev_bull_action_{BullAI::BullActionKind::ChuteHold};
+    std::uint32_t accumulated_assist_mask_{};
     std::uint32_t command_sequence_{};
     double dt_s_{1.0 / 120.0};
     bool horn_emitted_{};
