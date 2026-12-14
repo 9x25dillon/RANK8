@@ -292,11 +292,19 @@ void AR8PlayerController::OnReady()
 	}
 
 	const UR8InputSampler* Sampler = GetRiderSampler();
-	const bool bGripHeld = Sampler && Sampler->GetSampledInput().GripRequest > 0.15f;
+	const bool bGripHeld = bDebugForceWrap || (Sampler && Sampler->GetSampledInput().GripRequest > 0.15f);
 
+	UR8RideSessionComponent* ReadySession = RideGM->GetRideSession();
 	switch (RideGM->GetRidePhase())
 	{
 	case ER8RidePhase::PreRideChute:
+		if (ReadySession && !ReadySession->CanStartRide())
+		{
+			// Event Night board is up (round resolved, sat out, or final): Enter advances the card.
+			ReadySession->PrepareNextModeAttempt();
+			RideGM->ResetToChute();
+			return;
+		}
 		if (!bGripHeld)
 		{
 			GripWrapReminderSeconds = 2.5f;
@@ -312,6 +320,10 @@ void AR8PlayerController::OnReady()
 			Session->PrepareNextModeAttempt();
 		}
 		RideGM->ResetToChute();
+		if (ReadySession && !ReadySession->CanStartRide())
+		{
+			break; // the board shows the sat-out short go or the final standings first
+		}
 		if (bGripHeld)
 		{
 			RideGM->RequestReady();
@@ -329,7 +341,8 @@ void AR8PlayerController::OnReady()
 void AR8PlayerController::OnNewSeedVariation()
 {
 	AR8RideGameMode* RideGM = GetRideGameMode();
-	if (!RideGM || !RideGM->GetRideSession() || RideGM->GetRidePhase() == ER8RidePhase::ActiveRide)
+	if (!RideGM || !RideGM->GetRideSession() || RideGM->GetRidePhase() == ER8RidePhase::ActiveRide ||
+		RideGM->GetRideSession()->IsDrawLocked())
 	{
 		return;
 	}
@@ -377,8 +390,11 @@ void AR8PlayerController::OnStepLeft()
 	}
 	if (RideGM->GetRidePhase() == ER8RidePhase::PreRideChute)
 	{
-		RideGM->GetRideSession()->CycleBullProfile(-1);
-		OnResetToChute();
+		if (!RideGM->GetRideSession()->IsDrawLocked())
+		{
+			RideGM->GetRideSession()->CycleBullProfile(-1);
+			OnResetToChute();
+		}
 	}
 	else if (RideGM->GetRidePhase() != ER8RidePhase::ActiveRide)
 	{
@@ -395,8 +411,11 @@ void AR8PlayerController::OnStepRight()
 	}
 	if (RideGM->GetRidePhase() == ER8RidePhase::PreRideChute)
 	{
-		RideGM->GetRideSession()->CycleBullProfile(1);
-		OnResetToChute();
+		if (!RideGM->GetRideSession()->IsDrawLocked())
+		{
+			RideGM->GetRideSession()->CycleBullProfile(1);
+			OnResetToChute();
+		}
 	}
 	else if (RideGM->GetRidePhase() != ER8RidePhase::ActiveRide)
 	{

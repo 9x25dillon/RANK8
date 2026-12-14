@@ -33,6 +33,7 @@ private:
 		const UR8RideSessionComponent& Session,
 		const UR8ReplaySubsystem* Replay);
 	void DrawBullBookCard(const UR8RideSessionComponent& Session);
+	void DrawEventNightBoard(const AR8RideGameMode& RideGM, const UR8RideSessionComponent& Session, float TopY);
 	void DrawPromptLine(const AR8RideGameMode& RideGM, const UR8ReplaySubsystem* Replay);
 
 	float DrawBar(float X, float Y, const FString& Label, const FString& ValueText, float Fraction, const FLinearColor& FillColor);

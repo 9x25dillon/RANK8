@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Sim/R8BullBook.h"
+#include "Sim/R8EventNight.h"
 #include "Sim/R8RideSimulation.h"
 #include <vector>
 #include "R8RideSessionComponent.generated.h"
@@ -19,7 +20,7 @@ enum class ER8ExperienceMode : uint8
 {
 	RideLab       UMETA(DisplayName = "Ride Lab"),
 	PracticeChute UMETA(DisplayName = "Practice Chute"),
-	EventNight    UMETA(DisplayName = "Event Night (3-Round)")
+	EventNight    UMETA(DisplayName = "Event Night")
 };
 
 /**
@@ -63,6 +64,19 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "RANK8|Mode")
 	FString GetExperienceBannerText() const;
+
+	/** False while Event Night is waiting for Enter to advance the card (round resolved, sat out, or finished). */
+	UFUNCTION(BlueprintPure, Category = "RANK8|Mode")
+	bool CanStartRide() const;
+
+	/** Practice Chute and Event Night assign the bull and seed; the chute cannot reroll or swap them. */
+	UFUNCTION(BlueprintPure, Category = "RANK8|Mode")
+	bool IsDrawLocked() const { return ExperienceMode != ER8ExperienceMode::RideLab; }
+
+	UFUNCTION(BlueprintPure, Category = "RANK8|Mode")
+	int32 GetEventNightNumber() const { return EventNightNumber; }
+
+	const R8::Sim::R8EventNight& GetEventNight() const { return EventNight; }
 
 	UFUNCTION(BlueprintPure, Category = "RANK8|Mode")
 	FString GetActiveBullScoutingText() const;
@@ -165,10 +179,9 @@ private:
 	ER8ExperienceMode ExperienceMode = ER8ExperienceMode::RideLab;
 	int32 PracticeLessonIndex = 1;
 	bool bLastLessonPassed = false;
-	int32 EventRoundIndex = 1;
-	int32 EventQualifiedCount = 0;
-	double EventAggregatePoints = 0.0;
-	bool bEventRoundRecorded = false;
+	R8::Sim::R8EventNight EventNight;
+	int32 EventNightNumber = 0;
+	void StartNewEventNight();
 	FString ActiveBullDisplayName = TEXT("Iron Chute");
 	FName LastBullActionName = TEXT("CHUTE_HOLD");
 	uint32 BaseAssistPresetMask = 0U;

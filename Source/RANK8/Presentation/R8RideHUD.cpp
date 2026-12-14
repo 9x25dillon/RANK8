@@ -100,6 +100,12 @@ void AR8RideHUD::DrawHUD()
 		DrawText(CamTag, kCyan, CX, RightY + 2.0f * UiScale, GEngine->GetSmallFont(), 1.05f * UiScale);
 	}
 
+	if (Session.GetExperienceMode() == ER8ExperienceMode::EventNight && RideGM->GetRidePhase() != ER8RidePhase::ActiveRide &&
+		!(Replay && Replay->IsInReplayReview()))
+	{
+		DrawEventNightBoard(*RideGM, Session, RightY + 34.0f * UiScale);
+	}
+
 	if (!PC || PC->IsTelemetryVisible())
 	{
 		DrawTelemetryPanel(*RideGM, Session, Replay);
@@ -403,6 +409,116 @@ void AR8RideHUD::DrawBullBookCard(const UR8RideSessionComponent& Session)
 	}
 }
 
+void AR8RideHUD::DrawEventNightBoard(const AR8RideGameMode& RideGM, const UR8RideSessionComponent& Session, float TopY)
+{
+	const R8::Sim::R8EventNight& Event = Session.GetEventNight();
+	if (!Event.IsStarted())
+	{
+		return;
+	}
+
+	UFont* MedFont = GEngine->GetMediumFont();
+	UFont* SmallFont = GEngine->GetSmallFont();
+	const float S = 1.02f * UiScale;
+	const float RowH = 19.0f * UiScale;
+	const float CardW = 470.0f * UiScale;
+	const float X = Canvas->ClipX - CardW - 20.0f * UiScale;
+	const float Pad = 12.0f * UiScale;
+	const auto& Entrants = Event.Entrants();
+	const auto& Bulls = Event.Bulls();
+	const std::size_t Round = Event.CurrentRound();
+	const bool bShowRound = Event.RoundResolved() || Event.IsFinished();
+	const std::size_t ShownRound = Event.IsFinished() ? Event.RoundCount() - 1 : Round;
+	const std::vector<std::size_t> RoundOrder = bShowRound ? Event.RoundRanking(ShownRound) : std::vector<std::size_t>{};
+	const std::vector<std::size_t> Order = Event.Standings();
+
+	const float Rows = static_cast<float>(RoundOrder.size() + Order.size()) + 5.5f;
+	const float CardH = Rows * RowH + Pad * 2.0f + 8.0f * UiScale;
+	DrawRect(FLinearColor(0.01f, 0.015f, 0.025f, 0.88f), X, TopY, CardW, CardH);
+
+	float Y = TopY + Pad;
+	const FString Title = Event.IsFinished()
+		? FString::Printf(TEXT("EVENT NIGHT #%d — FINAL STANDINGS"), Session.GetEventNightNumber())
+		: FString::Printf(TEXT("EVENT NIGHT #%d — %s"), Session.GetEventNightNumber(),
+			  UTF8_TO_TCHAR(Event.Round(Round).label.c_str()));
+	DrawText(Title, kWarn, X + Pad, Y, MedFont, 0.95f * UiScale);
+	Y += RowH * 1.4f;
+
+	auto RideCell = [&Bulls](const R8::Sim::EventRideResult& Ride) {
+		const FString Bull = UTF8_TO_TCHAR(Bulls[Ride.bull_index].display_name.c_str());
+		if (Ride.Counts())
+		{
+			return FString::Printf(TEXT("%-11s %5.1f"), *Bull, Ride.total_points);
+		}
+		if (Ride.assisted && Ride.qualified)
+		{
+			return FString::Printf(TEXT("%-11s  EXH"), *Bull);
+		}
+		return FString::Printf(TEXT("%-11s %4.2fs NS"), *Bull, Ride.time_s);
+	};
+
+	if (bShowRound)
+	{
+		DrawText(FString::Printf(TEXT("%s RESULTS"), UTF8_TO_TCHAR(Event.Round(ShownRound).label.c_str())),
+			kDim, X + Pad, Y, SmallFont, S);
+		Y += RowH;
+		for (std::size_t I : RoundOrder)
+		{
+			const auto& E = Entrants[I];
+			const auto& Ride = E.rides[ShownRound];
+			const FString Line = FString::Printf(TEXT("%-16s %s"), UTF8_TO_TCHAR(E.name.c_str()), *RideCell(Ride));
+			DrawText(Line, E.is_player ? kCyan : (Ride.Counts() ? kOk : kText), X + Pad, Y, SmallFont, S);
+			Y += RowH;
+		}
+		Y += RowH * 0.5f;
+	}
+	else if (Event.PlayerRidesCurrentRound())
+	{
+		const FString Draw = FString::Printf(TEXT("YOUR DRAW: %s  (seed %llu)"),
+			UTF8_TO_TCHAR(Event.PlayerDrawBull().display_name.c_str()),
+			static_cast<unsigned long long>(Event.PlayerDrawSeed()));
+		DrawText(Draw, kCyan, X + Pad, Y, SmallFont, S);
+		Y += RowH * 1.5f;
+	}
+
+	const bool bCutLine = !Event.IsFinished() && Round + 1 < Event.RoundCount() && Event.Round(Round + 1).short_go;
+	DrawText(TEXT("STANDINGS                 RIDES     POINTS"), kDim, X + Pad, Y, SmallFont, S);
+	Y += RowH;
+	for (std::size_t P = 0; P < Order.size(); ++P)
+	{
+		const auto& E = Entrants[Order[P]];
+		const FString Line = FString::Printf(TEXT("%d. %-18s %3d   %8.1f"),
+			static_cast<int32>(P) + 1, UTF8_TO_TCHAR(E.name.c_str()), E.QualifiedRides(), E.Aggregate());
+		const FLinearColor Col = E.is_player ? kCyan : (P == 0 ? kWarn : kText);
+		DrawText(Line, Col, X + Pad, Y, SmallFont, S);
+		Y += RowH;
+		if (bCutLine && P + 1 == Event.Config().short_go_size)
+		{
+			DrawRect(kWarn, X + Pad, Y - 2.0f * UiScale, CardW - Pad * 2.0f, 1.5f * UiScale);
+		}
+	}
+	Y += RowH * 0.3f;
+
+	FString Footer;
+	if (Event.IsFinished())
+	{
+		Footer = TEXT("Enter/(A): start a new Event Night");
+	}
+	else if (!Event.PlayerRidesCurrentRound())
+	{
+		Footer = TEXT("You missed the short-go cut.  Enter/(A): final standings");
+	}
+	else if (Event.RoundResolved())
+	{
+		Footer = TEXT("Enter/(A): next round");
+	}
+	else
+	{
+		Footer = bCutLine ? TEXT("Top 4 after this round make the short go") : TEXT("Wrap the rope and nod when ready");
+	}
+	DrawText(Footer, kDim, X + Pad, Y, SmallFont, S);
+}
+
 void AR8RideHUD::DrawPromptLine(const AR8RideGameMode& RideGM, const UR8ReplaySubsystem* Replay)
 {
 	FString Prompt;
@@ -415,9 +531,23 @@ void AR8RideHUD::DrawPromptLine(const AR8RideGameMode& RideGM, const UR8ReplaySu
 		{
 			bWrapped = S->RiderCharacter->GetInputSampler()->GetSampledInput().GripRequest > 0.15f;
 		}
-		Prompt = bWrapped
-			? TEXT("ROPE WRAPPED — Enter/(A) Release Gate!   M Mode   [ / ] Bull   N/(X) Seed   G Preset   B Book   C Cam")
-			: TEXT("Hold Grip (RT/RMB/R-Shift/F) to wrap, then Enter/(A) Nod   M Mode   [ / ] Bull   G Preset   B Book");
+		const UR8RideSessionComponent* PromptSession = RideGM.GetRideSession();
+		if (PromptSession && !PromptSession->CanStartRide())
+		{
+			Prompt = TEXT("Enter/(A) Continue   M Mode   B Book   C Cam");
+		}
+		else if (PromptSession && PromptSession->IsDrawLocked())
+		{
+			Prompt = bWrapped
+				? TEXT("ROPE WRAPPED — Enter/(A) Release Gate!   M Mode   G Preset   B Book   C Cam")
+				: TEXT("Hold Grip (RT/RMB/R-Shift/F) to wrap, then Enter/(A) Nod   M Mode   G Preset   B Book");
+		}
+		else
+		{
+			Prompt = bWrapped
+				? TEXT("ROPE WRAPPED — Enter/(A) Release Gate!   M Mode   [ / ] Bull   N/(X) Seed   G Preset   B Book   C Cam")
+				: TEXT("Hold Grip (RT/RMB/R-Shift/F) to wrap, then Enter/(A) Nod   M Mode   [ / ] Bull   G Preset   B Book");
+		}
 		break;
 	}
 	case ER8RidePhase::ActiveRide:
@@ -428,6 +558,10 @@ void AR8RideHUD::DrawPromptLine(const AR8RideGameMode& RideGM, const UR8ReplaySu
 		if (Replay && Replay->IsInReplayReview())
 		{
 			Prompt = TEXT("Tab/(RB) Play/Pause   V/(LB) Speed   [ / ] Scrub   1-3 Bookmarks   F3 Vectors   Enter/(A) Next/Retry   R/(B) Chute");
+		}
+		else if (RideGM.GetRideSession() && RideGM.GetRideSession()->IsDrawLocked())
+		{
+			Prompt = TEXT("Tab/(RB) Watch Replay   1-3 Peak Moments   Enter/(A) Continue   B Bull Book   R/(B) Chute");
 		}
 		else
 		{

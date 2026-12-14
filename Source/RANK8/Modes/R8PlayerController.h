@@ -73,6 +73,14 @@ public:
 	UFUNCTION(Exec)
 	void R8Camera() { OnCycleCamera(); }
 
+	/** Dev: cycle Ride Lab / Practice Chute / Event Night (same as M). */
+	UFUNCTION(Exec)
+	void R8Mode() { OnCycleExperienceMode(); }
+
+	/** Dev/automation: treat the rope as wrapped at the chute so R8Ready can release without a held trigger. */
+	UFUNCTION(Exec)
+	void R8Wrap(int32 bOn = 1) { bDebugForceWrap = bOn != 0; }
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RANK8|Input", meta = (ClampMin = 0, ClampMax = 0.9))
 	float StickDeadZone = 0.15f;
 
@@ -184,4 +192,5 @@ private:
 	bool bShowVectors = true;
 	bool bShowBullBook = false;
 	float GripWrapReminderSeconds = 0.0f;
+	bool bDebugForceWrap = false;
 };

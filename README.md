@@ -12,6 +12,7 @@ The source of truth is [RANK8_MASTER_DESIGN.md](RANK8_MASTER_DESIGN.md).
   - **Coupled Rider Balance & Free-Arm Poise**: 2-axis inverted pendulum (lateral lean + fore-aft pitch), leg squeeze seat damping, force-limited riding-hand rope grip, and active free-arm counterbalance with debounced `FreeHandContact` disqualification.
   - **Stateful Bull Policy FSM (§6.2)**: `ChuteHold -> Release -> AcquireFooting -> BuckCycle / Kick / SpinLeft / SpinRight / Reverse / NoseDive -> WindDown` with minimum/maximum dwell windows and grounded exit gates (no mid-air phase chopping).
   - **Approximate 100-Point Rodeo Scoring & Replay Bookmarks**: Independent `RANK8_STANDARD` 0–50 Bull + 0–50 Rider scoring (rider/total awarded only on qualified 8.000 s rides; assisted vs. unassisted brackets strictly segregated) plus top-3 destabilizing moment bookmarks.
+- **Event Night (`Sim/R8EventNight`)**: the player plus 7 fictional AI rivals who ride the same authoritative simulation (scripted counter-steer riders with seeded "form on the night"). Three long rounds drawn from per-round bull pens, then a top-4 Short Go on Tombstone. Standings rank by qualified rides, then aggregate points, then best ride, then seconds ridden. Assisted rides post as exhibition (no score). Draw, rerolls and re-rides are locked; pulling out mid-ride (R) posts a no-score. Each event shows its card number; the same card always produces the same rival results (`rank8_event_night_tests --print <card>` replays one headlessly).
 - **Data-Driven Bull Roster (`Data/bulls/*.json`)**:
   - `PracticeBull_00` — **Schoolmaster** (Practice Chute rhythm bull, no nose-dives)
   - `TestBull_01` — **Iron Chute** (balanced power right-spinner)
@@ -40,6 +41,7 @@ The source of truth is [RANK8_MASTER_DESIGN.md](RANK8_MASTER_DESIGN.md).
 | Jump to Peak Bookmarks | `1` / `2` / `3` | — |
 | Cycle Camera Mode | `C` | `Y` / North |
 | Cycle Game Mode (`Ride Lab` / `Practice` / `Event Night`) | `M` | — |
+| Event Night: advance the card (next round / short go / final / new event) | `Enter` | `A` / South |
 | Toggle Bull Book & Scouting Card | `B` | — |
 | Cycle Skill / Assist Preset (chute) | `G` | — |
 | Toggle Telemetry / Trace Chart / 3D Vectors | `F1` / `F2` / `F3` | `Back` |
@@ -52,6 +54,13 @@ cmake -S Tests/Unit -B build/tests -G Ninja; and cmake --build build/tests
 
 # Unreal Engine 5.8.4 Editor module build
 env XDG_CONFIG_HOME=/tmp/ue-config XDG_CACHE_HOME=/tmp/ue-cache XDG_DATA_HOME=/tmp/ue-data ~/UnrealEngine/Linux_Unreal_Engine_5.8.4/Engine/Build/BatchFiles/Linux/Build.sh RANK8Editor Linux Development -Project=$HOME/RANK8/RANK8.uproject -WaitMutex -FromMsBuild
+
+# Event Night tools: replay a card headlessly, or measure the rival field over N events
+build/tests/rank8_event_night_tests --print 580001
+build/tests/rank8_event_night_tests --field 100
+
+# Offscreen automation: dev console commands R8Mode (cycle mode) and R8Wrap 1 (treat rope as wrapped);
+# pass -R8NoBullBook so scripted rides never write Saved/Career/BullBook.tsv
 
 # Launch playable Ride Lab
 ~/UnrealEngine/Linux_Unreal_Engine_5.8.4/Engine/Binaries/Linux/UnrealEditor $HOME/RANK8/RANK8.uproject -game -windowed -ResX=1600 -ResY=900

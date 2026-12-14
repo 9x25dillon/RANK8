@@ -6,6 +6,7 @@ set(R8_SIM_SOURCES
     ../../Source/RANK8/Sim/R8RideSimulation.cpp
     ../../Source/RANK8/Sim/R8ProfileLoader.cpp
     ../../Source/RANK8/Sim/R8BullBook.cpp
+    ../../Source/RANK8/Sim/R8EventNight.cpp
     ../../Source/RANK8/Core/R8RideClock.cpp
     ../../Source/RANK8/BullAI/R8BullPolicy.cpp
     ../../Source/RANK8/Rider/R8RiderController.cpp
@@ -78,3 +79,18 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
 endif()
 
 add_test(NAME rank8_balance_targets COMMAND rank8_balance_sweep --check)
+
+# Event Night: rival field, seeded draws, standings, short go (design §2.2).
+add_executable(rank8_event_night_tests
+    EventNightTests.cpp
+    ${R8_SIM_SOURCES})
+target_include_directories(rank8_event_night_tests PRIVATE ../../Source/RANK8)
+target_compile_features(rank8_event_night_tests PRIVATE cxx_std_20)
+target_compile_definitions(rank8_event_night_tests PRIVATE
+    R8_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../Data")
+set_target_properties(rank8_event_night_tests PROPERTIES CXX_EXTENSIONS OFF)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(rank8_event_night_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_test(NAME rank8_event_night COMMAND rank8_event_night_tests)
