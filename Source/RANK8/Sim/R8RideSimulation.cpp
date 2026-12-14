@@ -61,6 +61,7 @@ void R8RideSimulation::Begin(const RideSimConfig& config)
 
     events_.clear();
     top_moments_.clear();
+    ResetFeedState();
     score_telemetry_ = Rules::RideScoreTelemetry{};
     evaluation_ = Rules::RideEvaluationResult{};
     prev_bull_action_ = BullAI::BullActionKind::ChuteHold;
@@ -80,12 +81,33 @@ void R8RideSimulation::Reset()
     clock_.Reset(0);
     events_.clear();
     top_moments_.clear();
+    ResetFeedState();
     score_telemetry_ = Rules::RideScoreTelemetry{};
     evaluation_ = Rules::RideEvaluationResult{};
     state_ = Core::RideState{};
     state_.phase = Core::RidePhase::Ready;
     bull_policy_.Reset(config_.bull_seed, config_.bull);
     dynamics_.Reset(state_);
+}
+
+void R8RideSimulation::ResetFeedState()
+{
+    moments_.clear();
+    pending_spur_s_.clear();
+    last_touchdown_s_ = -1.0;
+    last_kick_moment_s_ = -10.0;
+    last_lift_moment_s_ = -10.0;
+    last_edge_moment_s_ = -10.0;
+    front_airborne_ticks_ = 0;
+    leg_low_ticks_ = 0;
+    prev_leg_ = 0.0F;
+    save_armed_ = false;
+}
+
+void R8RideSimulation::PushMoment(
+    std::uint64_t tick, double sim_time_s, RideMomentKind kind, double magnitude, const char* text)
+{
+    moments_.push_back({tick, sim_time_s, kind, magnitude, text});
 }
 
 void R8RideSimulation::AccumulateScoreAndBookmarks(
@@ -118,9 +140,26 @@ void R8RideSimulation::AccumulateScoreAndBookmarks(
     {
         score_telemetry_.distinct_bull_action_mask |= (1U << static_cast<unsigned>(bull_action));
     }
+    if (bull_action != prev_bull_action_)
+    {
+        const char* move = nullptr;
+        switch (bull_action)
+        {
+        case BullAI::BullActionKind::SpinLeft: move = "SPINS LEFT"; break;
+        case BullAI::BullActionKind::SpinRight: move = "SPINS RIGHT"; break;
+        case BullAI::BullActionKind::NoseDive: move = "NOSE-DIVE"; break;
+        case BullAI::BullActionKind::Kick: move = "HIND KICK"; break;
+        default: break;
+        }
+        if (move != nullptr)
+        {
+            PushMoment(tick, sim_time_s, RideMomentKind::BullMove, 0.0, move);
+        }
+    }
     if (bull_action == BullAI::BullActionKind::Reverse && prev_bull_action_ != BullAI::BullActionKind::Reverse)
     {
         ++score_telemetry_.direction_reversals;
+        PushMoment(tick, sim_time_s, RideMomentKind::DirectionChange, 0.0, "DIRECTION CHANGE");
     }
     prev_bull_action_ = bull_action;
 
@@ -140,6 +179,124 @@ void R8RideSimulation::AccumulateScoreAndBookmarks(
     const bool pitch_ok = std::abs(report.rider_pelvis_pitch_rad) < 0.08 ||
         (input.pelvis_fore_aft * report.rider_pelvis_pitch_rad) < 0.0;
     score_telemetry_.sum_counter_alignment += (lateral_ok ? 0.5 : 0.0) + (pitch_ok ? 0.5 : 0.0);
+
+    const bool bucking = bull_action != BullAI::BullActionKind::ChuteHold &&
+        bull_action != BullAI::BullActionKind::WindDown;
+
+    // Scoring v2: edge time and saves.
+    if (peak_frac >= Rules::ScoringV2::kNearLimitFraction)
+    {
+        ++score_telemetry_.ticks_near_limit;
+    }
+    if (bucking && peak_frac >= Rules::ScoringV2::kNearLimitFraction && sim_time_s - last_edge_moment_s_ > 1.0)
+    {
+        last_edge_moment_s_ = sim_time_s;
+        const char* text = "SLIPPING";
+        if (side_frac >= pitch_frac)
+        {
+            text = report.rider_pelvis_lean_rad >= 0.0 ? "SLIPPING RIGHT" : "SLIPPING LEFT";
+        }
+        else
+        {
+            text = report.rider_pelvis_pitch_rad >= 0.0 ? "PITCHED FORWARD" : "LEANING BACK";
+        }
+        PushMoment(tick, sim_time_s, RideMomentKind::Edge, peak_frac, text);
+    }
+    if (peak_frac >= Rules::ScoringV2::kSaveFromFraction)
+    {
+        save_armed_ = true;
+    }
+    else if (save_armed_ && peak_frac <= Rules::ScoringV2::kSaveToFraction)
+    {
+        save_armed_ = false;
+        ++score_telemetry_.saves;
+        PushMoment(tick, sim_time_s, RideMomentKind::Save, 0.0, "SAVE!");
+    }
+
+    // Scoring v2: the beat. A front-end landing is either front hoof touching down
+    // after both were off the ground for at least 3 ticks (debounce).
+    const bool front_airborne = !report.hooves[0].in_contact && !report.hooves[1].in_contact;
+    if (front_airborne)
+    {
+        ++front_airborne_ticks_;
+    }
+    else
+    {
+        if (bucking && front_airborne_ticks_ >= 3)
+        {
+            ++score_telemetry_.front_touchdowns;
+            last_touchdown_s_ = sim_time_s;
+            // Strokes thrown just before this landing were on the beat.
+            for (double spur_s : pending_spur_s_)
+            {
+                if (sim_time_s - spur_s <= Rules::ScoringV2::kSpurLeadWindowS)
+                {
+                    ++score_telemetry_.spurs_on_time;
+                    PushMoment(tick, sim_time_s, RideMomentKind::SpurOnBeat, 0.0, "SPUR ON THE BEAT");
+                }
+                else
+                {
+                    PushMoment(tick, sim_time_s, RideMomentKind::SpurOffBeat, 0.0, "SPUR OFF-BEAT");
+                }
+            }
+            pending_spur_s_.clear();
+        }
+        front_airborne_ticks_ = 0;
+    }
+    // Strokes that waited longer than the lead window for a landing were off the beat.
+    for (auto it = pending_spur_s_.begin(); it != pending_spur_s_.end();)
+    {
+        if (sim_time_s - *it > Rules::ScoringV2::kSpurLeadWindowS)
+        {
+            PushMoment(tick, sim_time_s, RideMomentKind::SpurOffBeat, 0.0, "SPUR OFF-BEAT");
+            it = pending_spur_s_.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+
+    // A spur stroke: legs released (below 0.3) for at least 2 ticks, then driven back above 0.6.
+    const float leg = input.leg_squeeze;
+    if (leg < 0.3F)
+    {
+        ++leg_low_ticks_;
+    }
+    else if (leg >= 0.6F && prev_leg_ < 0.6F && leg_low_ticks_ >= 2 && bucking)
+    {
+        ++score_telemetry_.spurs_total;
+        if (last_touchdown_s_ >= 0.0 && sim_time_s - last_touchdown_s_ <= Rules::ScoringV2::kSpurLagWindowS)
+        {
+            ++score_telemetry_.spurs_on_time;
+            PushMoment(tick, sim_time_s, RideMomentKind::SpurOnBeat, 0.0, "SPUR ON THE BEAT");
+        }
+        else
+        {
+            pending_spur_s_.push_back(sim_time_s);
+        }
+    }
+    if (leg >= 0.3F)
+    {
+        leg_low_ticks_ = leg >= 0.6F ? 0 : leg_low_ticks_;
+    }
+    prev_leg_ = leg;
+
+    // Bull beats for the live feed.
+    // Callouts fire when the bull comes within 10% of its biggest effort so far this ride
+    // (peaks are already folded into the telemetry above), with floors so calm bulls stay quiet.
+    if (bucking && pitch_rate >= 1.0 && pitch_rate >= 0.9 * score_telemetry_.peak_bull_pitch_rate_radps &&
+        sim_time_s - last_kick_moment_s_ > 0.8)
+    {
+        last_kick_moment_s_ = sim_time_s;
+        PushMoment(tick, sim_time_s, RideMomentKind::BigKick, pitch_rate, "BIG KICK");
+    }
+    if (bucking && clearance_m >= 0.10 && clearance_m >= 0.9 * score_telemetry_.peak_bull_clearance_m &&
+        sim_time_s - last_lift_moment_s_ > 0.8)
+    {
+        last_lift_moment_s_ = sim_time_s;
+        PushMoment(tick, sim_time_s, RideMomentKind::HighLift, clearance_m, "AIRBORNE");
+    }
 
     const double arm_poise = std::clamp((report.rider_free_arm_elevation_rad + 0.1) / 0.85, 0.0, 1.0);
     score_telemetry_.sum_free_arm_poise += arm_poise;
@@ -260,6 +417,7 @@ RideStepResult R8RideSimulation::Step(const Core::RideInputCommand& intent)
         horn.source = Core::RideEventSource::Rules;
         horn.rule_effect = Core::RuleEffect::Qualify;
         events_.push_back(horn);
+        PushMoment(horn.time.tick, clock_.QualificationTick() * dt_s_, RideMomentKind::Horn, 0.0, "HORN");
     }
 
     // 3. Authoritative rules + approximate scoring.

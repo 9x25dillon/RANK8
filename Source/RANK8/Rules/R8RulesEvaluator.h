@@ -55,6 +55,55 @@ struct RideScoreTelemetry
     double sum_counter_alignment{};       // fraction of ticks steering into disturbance
     double sum_free_arm_poise{};          // raised free-arm composure [0..1]
     double min_grip_headroom_ratio{1.0};
+
+    // Scoring v2: edge time and spur rhythm.
+    std::uint64_t ticks_near_limit{};     // ticks with instability fraction >= kNearLimitFraction
+    std::uint32_t front_touchdowns{};     // bull front end landing after being airborne
+    std::uint32_t spurs_total{};          // leg release-and-drive strokes after the gate
+    std::uint32_t spurs_on_time{};        // strokes within the landing window
+    std::uint32_t saves{};                // recoveries from the edge back to centre
+};
+
+/** Scoring constants shared by the simulation (telemetry) and the evaluator. */
+namespace ScoringV2
+{
+inline constexpr std::uint32_t kVersion = 2;
+inline constexpr double kNearLimitFraction = 0.60;   // "in the well": past 60% of a fall limit
+inline constexpr double kSaveFromFraction = 0.75;    // a save starts beyond 75% ...
+inline constexpr double kSaveToFraction = 0.35;      // ... and ends back inside 35%
+inline constexpr double kSpurLeadWindowS = 0.10;     // stroke up to 100 ms before the front feet land
+inline constexpr double kSpurLagWindowS = 0.15;      // ... or up to 150 ms after
+inline constexpr double kRiderCapOverBull = 2.5;     // a rider cannot outshine the bull by more than this
+} // namespace ScoringV2
+
+/**
+ * The judge's card: every normalized component [0..1] behind the bull and
+ * rider marks, so the HUD can explain a score and tests can audit it.
+ */
+struct ScoreBreakdown
+{
+    // Bull components.
+    double kick{};
+    double lift{};
+    double spin{};
+    double power{};
+    double variety{};
+    double bull_weighted{};
+    // Rider components (filled whenever ticks > 0; points only on qualified rides).
+    double control{};
+    double composure{};
+    double rhythm{};
+    double poise{};
+    double rider_weighted{};
+    // Scoring v2 detail for the judge's card.
+    std::uint32_t scoring_version{ScoringV2::kVersion};
+    double edge_fraction{};            // share of the ride spent near a fall limit
+    std::uint32_t spurs_on_time{};
+    std::uint32_t spurs_total{};
+    std::uint32_t front_touchdowns{};
+    std::uint32_t saves{};
+    double projected_rider_points{};   // what the rider mark would be if the ride ended qualified now
+    bool rider_capped_by_bull{};
 };
 
 struct RideEvaluationResult
@@ -75,6 +124,7 @@ struct RideEvaluationResult
     std::vector<std::uint64_t> evidence_event_ids{};
     Core::RideFallDirection fall_direction{Core::RideFallDirection::None};
     std::string diagnosis{};
+    ScoreBreakdown breakdown{};
 };
 
 class R8RulesEvaluator
@@ -85,6 +135,12 @@ public:
         const std::vector<Core::RideEvent>& raw_events,
         const RulesetConfig& config = {},
         const RideScoreTelemetry& telemetry = {});
+
+    /**
+     * One plain-language coaching line from a finished ride's card: what cost the
+     * most, and what to do about it. Measured facts only (design §2.4).
+     */
+    [[nodiscard]] static std::string CoachingTip(const RideEvaluationResult& result);
 };
 
 } // namespace R8::Rules

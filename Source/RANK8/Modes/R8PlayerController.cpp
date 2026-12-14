@@ -338,6 +338,16 @@ void AR8PlayerController::OnReady()
 	}
 }
 
+void AR8PlayerController::R8Demo(int32 bOn)
+{
+	if (AR8RideGameMode* RideGM = GetRideGameMode(); RideGM && RideGM->GetRideSession())
+	{
+		RideGM->GetRideSession()->SetAutopilot(bOn != 0);
+		bDebugForceWrap = bOn != 0;
+		UE_LOG(LogRANK8, Log, TEXT("RANK8: Autopilot %s."), bOn != 0 ? TEXT("on (demo rides, no score)") : TEXT("off"));
+	}
+}
+
 void AR8PlayerController::OnNewSeedVariation()
 {
 	AR8RideGameMode* RideGM = GetRideGameMode();

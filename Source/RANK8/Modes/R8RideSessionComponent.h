@@ -7,6 +7,7 @@
 #include "Sim/R8BullBook.h"
 #include "Sim/R8EventNight.h"
 #include "Sim/R8RideSimulation.h"
+#include "Sim/R8ScriptedRider.h"
 #include <vector>
 #include "R8RideSessionComponent.generated.h"
 
@@ -87,6 +88,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "RANK8|Session")
 	FString GetAssistPresetLabel() const;
 
+	/** Watch-a-pro: a scripted spurring rider drives the next rides. Declared as an assist; never scores competitively. */
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Session")
+	void SetAutopilot(bool bEnabled) { bAutopilot = bEnabled; }
+
+	UFUNCTION(BlueprintPure, Category = "RANK8|Session")
+	bool IsAutopilot() const { return bAutopilot; }
+
 	UFUNCTION(BlueprintCallable, Category = "RANK8|Session")
 	void SetStabilityFocusHeld(bool bHeld) { bStabilityFocusHeld = bHeld; }
 
@@ -135,6 +143,15 @@ public:
 	const R8::Rules::RideEvaluationResult& GetLastEvaluation() const { return Simulation.Evaluation(); }
 	const std::vector<R8::Core::RideEvent>& GetRecordedEvents() const { return Simulation.Events(); }
 	const std::vector<R8::Sim::DestabilizingMoment>& GetTopMoments() const { return Simulation.TopMoments(); }
+	const std::vector<R8::Sim::RideMoment>& GetMoments() const { return Simulation.Moments(); }
+	double GetLastFrontTouchdownSeconds() const { return Simulation.LastFrontTouchdownS(); }
+
+	/** Real-time slow motion on the horn and the wreck, once the outcome is decided (never during live control). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RANK8|Feel", meta = (ClampMin = 0.05, ClampMax = 1.0))
+	float OutcomeSlowMoScale = 0.3f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RANK8|Feel", meta = (ClampMin = 0.0, ClampMax = 4.0))
+	float OutcomeSlowMoRealSeconds = 1.2f;
 	const R8::Sim::R8BullBook& GetBullBook() const { return BullBook; }
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RANK8|Session")
@@ -189,4 +206,13 @@ private:
 	double StepAccumulatorSeconds = 0.0;
 	double ReplayAccumulatorSeconds = 0.0;
 	double HapticCooldownSeconds = 0.0;
+	void BeginOutcomeSlowMo();
+	void EndOutcomeSlowMo();
+	void TickOutcomeSlowMo();
+	double SlowMoEndRealSeconds = -1.0;
+	bool bSlowMoActive = false;
+	bool bAutopilot = false;
+	R8::Sim::R8ScriptedRider Autopilot;
+	double LastBeatPulseSimSeconds = -1.0;
+	std::size_t LastPulsedMomentCount = 0;
 };

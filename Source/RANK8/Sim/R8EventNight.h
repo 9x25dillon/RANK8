@@ -5,6 +5,7 @@
 #pragma once
 
 #include "Sim/R8RideSimulation.h"
+#include "Sim/R8ScriptedRider.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -13,26 +14,6 @@
 
 namespace R8::Sim
 {
-
-/**
- * A scripted rival. Same counter-steer controller as the balance sweep's
- * archetypes: pelvis input = -(kp * angle + kd * rate) on both axes, observed
- * `delay_ticks` late, with held leg squeeze and an optional forward bias.
- * Each ride jitters kp/kd by up to +/-`form_spread` and the delay by up to
- * +/-`delay_spread_ticks`, drawn from the ride's seed ("form on the night").
- */
-struct RivalProfile
-{
-    std::string name;
-    std::string hometown;
-    double kp{2.0};
-    double kd{0.3};
-    float legs{1.0F};
-    std::uint32_t delay_ticks{24};
-    float fore_bias{0.0F};
-    double form_spread{0.10};
-    std::uint32_t delay_spread_ticks{4};
-};
 
 /** The default fictional field of seven rivals, strongest first. */
 [[nodiscard]] std::vector<RivalProfile> DefaultRivalField();
@@ -158,6 +139,13 @@ public:
     [[nodiscard]] const std::vector<EventBullEntry>& Bulls() const { return bulls_; }
     [[nodiscard]] const std::vector<RivalProfile>& Rivals() const { return rivals_; }
     [[nodiscard]] static constexpr std::size_t PlayerIndex() { return 0; }
+
+    /** Same ride as RideScripted, returning the full rules evaluation (judge's card included). */
+    [[nodiscard]] static Rules::RideEvaluationResult RideScriptedEvaluation(
+        const RivalProfile& rival,
+        const RideSimConfig& base,
+        std::uint64_t bull_seed,
+        std::uint64_t form_seed);
 
     /** Ride one scripted rival on `base` with `bull_seed`; `form_seed` draws their form for this ride. */
     [[nodiscard]] static EventRideResult RideScripted(

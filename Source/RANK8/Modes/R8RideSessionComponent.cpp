@@ -400,6 +400,10 @@ FString UR8RideSessionComponent::CycleAssistPreset()
 FString UR8RideSessionComponent::GetAssistPresetLabel() const
 {
 	using namespace R8::Core::AssistMask;
+	if (bAutopilot)
+	{
+		return TEXT("AUTOPILOT: watching a pro (demo, no score)");
+	}
 	if (BaseAssistPresetMask == kNone)
 	{
 		return TEXT("SIMULATION (Unassisted)");
@@ -423,7 +427,7 @@ void UR8RideSessionComponent::BeginSession()
 	Config.simulation_hz = static_cast<std::uint32_t>(FMath::Max(1, TargetSimulationHz));
 	Config.qualification_duration_s = static_cast<std::uint32_t>(FMath::Max(1, QualificationDurationSeconds));
 	Config.ruleset_version = 1;
-	Config.assistance_level = BaseAssistPresetMask;
+	Config.assistance_level = BaseAssistPresetMask | (bAutopilot ? R8::Core::AssistMask::kAutopilot : 0U);
 	Config.bull_seed = static_cast<std::uint64_t>(BullSeed);
 	Config.session_seed = static_cast<std::uint64_t>(SessionSeed);
 
@@ -479,7 +483,16 @@ void UR8RideSessionComponent::BeginSession()
 		RiderCharacter->SnapBackToSaddle();
 	}
 
+	EndOutcomeSlowMo();
 	Simulation.Begin(Config);
+	if (bAutopilot)
+	{
+		// A pro who spurs every landing: quick hands, tight timing.
+		const R8::Sim::RivalProfile Pro{"Autopilot", "", 3.0, 0.7, 1.0F, 8, 0.0F, 0.0, 0, 1, 0.03};
+		Autopilot.Begin(Pro, static_cast<std::uint64_t>(BullSeed) * 7919U, Simulation.DtSeconds());
+	}
+	LastBeatPulseSimSeconds = -1.0;
+	LastPulsedMomentCount = 0;
 	LastStepReport = R8::Dynamics::DynamicsStepReport{};
 	LastBullActionName = TEXT("RELEASE");
 	StepAccumulatorSeconds = 0.0;
@@ -513,6 +526,7 @@ void UR8RideSessionComponent::ResetSession()
 		EventNight.RecordPlayerRide(TurnedOut, BaseAssistPresetMask != 0U);
 		UE_LOG(LogRANK8, Log, TEXT("RANK8: Event Night ride abandoned at %.2fs: posted as no score."), TurnedOut.official_time_s);
 	}
+	EndOutcomeSlowMo();
 	Simulation.Reset();
 	LastStepReport = R8::Dynamics::DynamicsStepReport{};
 	LastBullActionName = TEXT("CHUTE_HOLD");
@@ -542,6 +556,7 @@ void UR8RideSessionComponent::ResetSession()
 
 bool UR8RideSessionComponent::StartReplay()
 {
+	EndOutcomeSlowMo(); // replays run at their own chosen speed
 	UWorld* World = GetWorld();
 	UR8ReplaySubsystem* Replay = World ? World->GetSubsystem<UR8ReplaySubsystem>() : nullptr;
 	if (Simulation.IsActive() || !Replay || !Replay->StartPlayback())
@@ -678,9 +693,51 @@ void UR8RideSessionComponent::ApplyReplayFrame(const FR8ReplayFrame& Frame)
 	}
 }
 
+void UR8RideSessionComponent::BeginOutcomeSlowMo()
+{
+	UWorld* World = GetWorld();
+	if (!World || OutcomeSlowMoScale >= 0.999f || OutcomeSlowMoRealSeconds <= 0.0f)
+	{
+		return;
+	}
+	UGameplayStatics::SetGlobalTimeDilation(this, OutcomeSlowMoScale);
+	SlowMoEndRealSeconds = World->GetRealTimeSeconds() + OutcomeSlowMoRealSeconds;
+	bSlowMoActive = true;
+}
+
+void UR8RideSessionComponent::EndOutcomeSlowMo()
+{
+	if (bSlowMoActive)
+	{
+		UGameplayStatics::SetGlobalTimeDilation(this, 1.0f);
+		bSlowMoActive = false;
+	}
+}
+
+void UR8RideSessionComponent::TickOutcomeSlowMo()
+{
+	const UWorld* World = GetWorld();
+	if (!bSlowMoActive || !World)
+	{
+		return;
+	}
+	// Hold, then ease back to real time over 0.35 s of real time.
+	const double Over = World->GetRealTimeSeconds() - SlowMoEndRealSeconds;
+	if (Over >= 0.35)
+	{
+		EndOutcomeSlowMo();
+	}
+	else if (Over > 0.0)
+	{
+		const float Alpha = static_cast<float>(Over / 0.35);
+		UGameplayStatics::SetGlobalTimeDilation(this, FMath::Lerp(OutcomeSlowMoScale, 1.0f, Alpha * Alpha));
+	}
+}
+
 void UR8RideSessionComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	TickOutcomeSlowMo();
 
 	HapticCooldownSeconds = FMath::Max(0.0, HapticCooldownSeconds - static_cast<double>(DeltaTime));
 
@@ -735,8 +792,33 @@ void UR8RideSessionComponent::StepSimulationFixed()
 		}
 	}
 
+	if (bAutopilot)
+	{
+		Intent = Autopilot.Next(Simulation);
+		Intent.assist_mask = ActiveAssists | R8::Core::AssistMask::kAutopilot;
+	}
 	const R8::Sim::RideStepResult Step = Simulation.Step(Intent);
+	if (bAutopilot)
+	{
+		Autopilot.Observe(Step);
+	}
 	LastStepReport = Step.report;
+
+	// Feel the beat: a short rumble on each front-end landing, a firmer one for a spur on the beat.
+	if (Simulation.LastFrontTouchdownS() > LastBeatPulseSimSeconds)
+	{
+		LastBeatPulseSimSeconds = Simulation.LastFrontTouchdownS();
+		PulseControllerHaptic(0.30f, 0.05f);
+	}
+	const auto& Feed = Simulation.Moments();
+	for (std::size_t i = LastPulsedMomentCount; i < Feed.size(); ++i)
+	{
+		if (Feed[i].kind == R8::Sim::RideMomentKind::SpurOnBeat)
+		{
+			PulseControllerHaptic(0.55f, 0.07f);
+		}
+	}
+	LastPulsedMomentCount = Feed.size();
 	const R8::Core::RideState& RideState = Simulation.State();
 	const R8::Core::RideInputCommand& InputCmd = Step.input;
 	const R8::Dynamics::DynamicsStepReport& StepReport = Step.report;
@@ -910,6 +992,8 @@ void UR8RideSessionComponent::StepSimulationFixed()
 		}
 
 		PulseControllerHaptic(Evaluation.qualified ? 0.70f : 0.95f, Evaluation.qualified ? 0.30f : 0.22f);
+		// The outcome is decided: stretch the horn or the wreck in real time (the sim is already finished).
+		BeginOutcomeSlowMo();
 
 		if (!Evaluation.qualified && RiderCharacter)
 		{

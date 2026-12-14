@@ -77,6 +77,10 @@ public:
 	UFUNCTION(Exec)
 	void R8Mode() { OnCycleExperienceMode(); }
 
+	/** Watch a pro ride your draw (declared assist: never scores competitively). R8Demo 0 hands control back. */
+	UFUNCTION(Exec)
+	void R8Demo(int32 bOn = 1);
+
 	/** Dev/automation: treat the rope as wrapped at the chute so R8Ready can release without a held trigger. */
 	UFUNCTION(Exec)
 	void R8Wrap(int32 bOn = 1) { bDebugForceWrap = bOn != 0; }

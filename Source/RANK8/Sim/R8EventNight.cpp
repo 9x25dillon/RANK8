@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <deque>
 #include <utility>
 
 namespace R8::Sim
@@ -33,21 +32,6 @@ constexpr std::uint64_t kSaltBull = 0xB011ULL;
 constexpr std::uint64_t kSaltSeed = 0x5EEDULL;
 constexpr std::uint64_t kSaltForm = 0xF0F0ULL;
 
-// Uniform in [-1, 1] from 53 bits.
-double Signed01(std::uint64_t bits)
-{
-    const double u = static_cast<double>(bits >> 11U) * (1.0 / 9007199254740992.0);
-    return u * 2.0 - 1.0;
-}
-
-struct Observation
-{
-    double lean{};
-    double lean_vel{};
-    double pitch{};
-    double pitch_vel{};
-};
-
 bool BetterStanding(const EventEntrant& a, const EventEntrant& b)
 {
     if (a.QualifiedRides() != b.QualifiedRides())
@@ -72,13 +56,14 @@ std::vector<RivalProfile> DefaultRivalField()
     // Fictional riders. Gains/delays bracket the balance sweep's archetypes
     // (expert kp 2.0/kd 0.3 at 0 ms; human at 200 ms = 24 ticks).
     return {
-        {"Colt Varner", "Ada, OK", 3.0, 0.70, 1.0F, 8, 0.0F},
-        {"Rafael Ibarra", "Hermosillo, SON", 2.6, 0.50, 1.0F, 12, 0.0F},
-        {"Dusty Ketchum", "Miles City, MT", 2.2, 0.40, 1.0F, 16, 0.0F},
-        {"Shane Okafor", "Weatherford, TX", 2.2, 0.40, 1.0F, 20, 0.35F},
-        {"Tanner Bly", "Ocala, FL", 2.0, 0.30, 1.0F, 22, 0.0F},
-        {"Beau Lindqvist", "Ponoka, AB", 1.8, 0.25, 0.8F, 28, 0.0F},
-        {"Marcus Pell", "Pendleton, OR", 1.6, 0.20, 1.0F, 34, 0.0F},
+        // name, hometown, kp, kd, legs, delay, fore bias, form spread, delay spread, spur every, spur jitter
+        {"Colt Varner", "Ada, OK", 3.0, 0.70, 1.0F, 8, 0.0F, 0.10, 4, 0, 0.05},          // grinder
+        {"Rafael Ibarra", "Hermosillo, SON", 2.6, 0.50, 1.0F, 12, 0.0F, 0.10, 4, 1, 0.04}, // gunslinger
+        {"Dusty Ketchum", "Miles City, MT", 2.2, 0.40, 1.0F, 16, 0.0F, 0.10, 4, 2, 0.05},
+        {"Shane Okafor", "Weatherford, TX", 2.2, 0.40, 1.0F, 20, 0.35F, 0.10, 4, 1, 0.08}, // gunslinger, rides forward
+        {"Tanner Bly", "Ocala, FL", 2.0, 0.30, 1.0F, 22, 0.0F, 0.10, 4, 0, 0.05},         // grinder
+        {"Beau Lindqvist", "Ponoka, AB", 1.8, 0.25, 0.8F, 28, 0.0F, 0.10, 4, 2, 0.10},
+        {"Marcus Pell", "Pendleton, OR", 1.6, 0.20, 1.0F, 34, 0.0F, 0.10, 4, 0, 0.05},    // grinder
     };
 }
 
@@ -395,41 +380,7 @@ EventRideResult R8EventNight::RideScripted(
     std::uint64_t bull_seed,
     std::uint64_t form_seed)
 {
-    // Form on the night: kp/kd scaled by up to +/-form_spread, delay shifted by up to +/-delay_spread_ticks.
-    const double kp = rival.kp * (1.0 + rival.form_spread * Signed01(SplitMix64(form_seed ^ 0x01ULL)));
-    const double kd = rival.kd * (1.0 + rival.form_spread * Signed01(SplitMix64(form_seed ^ 0x02ULL)));
-    const double shift =
-        std::round(static_cast<double>(rival.delay_spread_ticks) * Signed01(SplitMix64(form_seed ^ 0x03ULL)));
-    const std::size_t delay =
-        static_cast<std::size_t>(std::max(0.0, static_cast<double>(rival.delay_ticks) + shift));
-
-    RideSimConfig config = base;
-    config.bull_seed = bull_seed;
-    config.assistance_level = 0;
-
-    R8RideSimulation sim;
-    sim.Begin(config);
-
-    std::deque<Observation> seen;
-    while (sim.IsActive())
-    {
-        seen.push_back({sim.Dynamics().RiderLeanRad(), sim.Dynamics().RiderLeanVelRadps(),
-            sim.Dynamics().RiderPitchRad(), sim.Dynamics().RiderPitchVelRadps()});
-        const Observation obs = seen.size() > delay ? seen[seen.size() - 1 - delay] : Observation{};
-        if (seen.size() > delay + 1)
-        {
-            seen.pop_front();
-        }
-
-        Core::RideInputCommand in{};
-        in.grip_request = 1.0F;
-        in.leg_squeeze = rival.legs;
-        in.pelvis_lateral = static_cast<float>(-(kp * obs.lean + kd * obs.lean_vel));
-        in.pelvis_fore_aft = rival.fore_bias + static_cast<float>(-(kp * obs.pitch + kd * obs.pitch_vel));
-        sim.Step(in);
-    }
-
-    const Rules::RideEvaluationResult& eval = sim.Evaluation();
+    const Rules::RideEvaluationResult eval = RideScriptedEvaluation(rival, base, bull_seed, form_seed);
     EventRideResult ride{};
     ride.ridden = true;
     ride.qualified = eval.qualified;
@@ -441,6 +392,28 @@ EventRideResult R8EventNight::RideScripted(
     ride.bull_seed = bull_seed;
     ride.fall = eval.fall_direction;
     return ride;
+}
+
+Rules::RideEvaluationResult R8EventNight::RideScriptedEvaluation(
+    const RivalProfile& rival,
+    const RideSimConfig& base,
+    std::uint64_t bull_seed,
+    std::uint64_t form_seed)
+{
+    RideSimConfig config = base;
+    config.bull_seed = bull_seed;
+    config.assistance_level = 0;
+
+    R8RideSimulation sim;
+    sim.Begin(config);
+    R8ScriptedRider rider;
+    rider.Begin(rival, form_seed, sim.DtSeconds());
+    while (sim.IsActive())
+    {
+        const Core::RideInputCommand in = rider.Next(sim);
+        rider.Observe(sim.Step(in));
+    }
+    return sim.Evaluation();
 }
 
 } // namespace R8::Sim

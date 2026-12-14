@@ -13,6 +13,7 @@ The source of truth is [RANK8_MASTER_DESIGN.md](RANK8_MASTER_DESIGN.md).
   - **Stateful Bull Policy FSM (§6.2)**: `ChuteHold -> Release -> AcquireFooting -> BuckCycle / Kick / SpinLeft / SpinRight / Reverse / NoseDive -> WindDown` with minimum/maximum dwell windows and grounded exit gates (no mid-air phase chopping).
   - **Approximate 100-Point Rodeo Scoring & Replay Bookmarks**: Independent `RANK8_STANDARD` 0–50 Bull + 0–50 Rider scoring (rider/total awarded only on qualified 8.000 s rides; assisted vs. unassisted brackets strictly segregated) plus top-3 destabilizing moment bookmarks.
 - **Event Night (`Sim/R8EventNight`)**: the player plus 7 fictional AI rivals who ride the same authoritative simulation (scripted counter-steer riders with seeded "form on the night"). Three long rounds drawn from per-round bull pens, then a top-4 Short Go on Tombstone. Standings rank by qualified rides, then aggregate points, then best ride, then seconds ridden. Assisted rides post as exhibition (no score). Draw, rerolls and re-rides are locked; pulling out mid-ride (R) posts a no-score. Each event shows its card number; the same card always produces the same rival results (`rank8_event_night_tests --print <card>` replays one headlessly).
+- **Scoring v2 and the live judge (`Rules/`, `Sim/`; see [Docs/rules/scoring.md](Docs/rules/scoring.md))**: bull marks from the bull's measured effort (Schoolmaster ~33 to Tombstone ~44); rider marks for control, composure (time near a fall limit costs), poise and **rhythm** (spurs on the beat of the front-end landings), capped at bull + 2.5. Qualified rides span about 60–95. During the ride: a callout ticker (bull moves, big kicks, slips, saves, spurs), a landing pulse with the spur window, a spur count, running judge marks, and a controller rumble on each landing. After the ride: a judge's card with every component and one coaching tip; slow motion on the horn or the wreck. Rivals have styles: grinders never spur, gunslingers spur every landing.
 - **Data-Driven Bull Roster (`Data/bulls/*.json`)**:
   - `PracticeBull_00` — **Schoolmaster** (Practice Chute rhythm bull, no nose-dives)
   - `TestBull_01` — **Iron Chute** (balanced power right-spinner)
@@ -29,7 +30,7 @@ The source of truth is [RANK8_MASTER_DESIGN.md](RANK8_MASTER_DESIGN.md).
 |---|---|---|
 | Pelvis lean / fore-aft | `A/D`, `W/S` | Left Stick |
 | Torso twist / free-arm poise | `Arrow Keys` | Right Stick |
-| Leg squeeze | `Space` (hold) | Left Trigger (hold) |
+| Leg squeeze / **spur** | `Space`: hold to squeeze, re-tap as the front feet land to spur | Left Trigger (same) |
 | Riding-hand grip (wrap & hold) | `Right Shift` / `RMB` / `F` (hold) | Right Trigger (hold) |
 | Stability Focus (declared assist) | `Left Shift` | Left Bumper (in ride) |
 | Release chute / Retry seed | `Enter` | `A` / South |
@@ -59,7 +60,11 @@ env XDG_CONFIG_HOME=/tmp/ue-config XDG_CACHE_HOME=/tmp/ue-cache XDG_DATA_HOME=/t
 build/tests/rank8_event_night_tests --print 580001
 build/tests/rank8_event_night_tests --field 100
 
-# Offscreen automation: dev console commands R8Mode (cycle mode) and R8Wrap 1 (treat rope as wrapped);
+# Score calibration: marks per bull and rider skill, with every card component
+build/tests/rank8_score_study 200
+
+# Offscreen automation: dev console commands R8Mode (cycle mode), R8Wrap 1 (treat rope as wrapped),
+# R8Demo 1 (watch a pro ride your draw; declared assist, never scores);
 # pass -R8NoBullBook so scripted rides never write Saved/Career/BullBook.tsv
 
 # Launch playable Ride Lab
