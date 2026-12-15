@@ -72,6 +72,7 @@ struct DynamicsStepReport
     double rider_pelvis_pitch_rad{};
     double rider_pelvis_pitch_vel_radps{};
     double rider_free_arm_elevation_rad{0.65};
+    bool hand_release_by_overload{false};
     std::vector<Core::RideEvent> emitted_events{};
 };
 

@@ -133,22 +133,31 @@ private:
 
     // Scoring v2 / live feed state.
     void ResetFeedState();
+    [[nodiscard]] std::uint64_t TicksForSeconds(double seconds) const;
     void PushMoment(std::uint64_t tick, double sim_time_s, RideMomentKind kind, double magnitude, const char* text);
     std::vector<RideMoment> moments_{};
-    std::vector<double> pending_spur_s_{};
+    std::vector<std::uint64_t> pending_spur_ticks_{};
+    bool has_touchdown_{false};
+    std::uint64_t last_touchdown_tick_{0};
     double last_touchdown_s_{-1.0};
+    std::uint32_t credited_touchdown_index_{0};
     double last_kick_moment_s_{-10.0};
     double last_lift_moment_s_{-10.0};
     double last_edge_moment_s_{-10.0};
     std::uint32_t front_airborne_ticks_{};
     std::uint32_t leg_low_ticks_{};
     float prev_leg_{};
+    bool leg_squeeze_engaged_{false};
     bool save_armed_{};
     // Spur exposure (see RiderControlParams): one stroke detector shared by physics and scoring.
     bool DetectSpurStroke(float leg, bool bucking);
     bool stroke_this_tick_{};
-    double spur_exposure_left_s_{};
-    double spur_exposure_elapsed_s_{};
+    bool has_last_spur_{false};
+    std::uint64_t last_spur_tick_{0};
+    std::uint64_t spur_exposure_ticks_left_{0};
+    std::uint64_t spur_exposure_ticks_elapsed_{0};
+    std::uint64_t lead_window_ticks_{12};
+    std::uint64_t lag_window_ticks_{18};
     double spur_severity_{1.0};
     double beat_period_s_{0.65};       // running estimate of the landing period (the bull's rhythm)
     BullAI::BullActionKind prev_bull_action_{BullAI::BullActionKind::ChuteHold};

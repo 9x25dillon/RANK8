@@ -359,6 +359,7 @@ DynamicsStepReport R8DynamicsWorld::Step(
             if (grip_overload_ticks_ >= rider_body_.grip_break_debounce_ticks)
             {
                 state.riding_hand_attached = false;
+                report.hand_release_by_overload = !explicit_release && overloaded;
                 report.emitted_events.push_back(MakeEvent(
                     state.simulation_tick,
                     sub_order++,

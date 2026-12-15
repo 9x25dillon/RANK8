@@ -130,6 +130,7 @@ namespace
     card.saves = t.saves;
     card.last_spur_s = t.last_spur_s;
     card.last_spur_off_beat = t.last_spur_off_beat;
+    card.grip_overloaded = t.grip_overloaded;
 
     return RoundHalfPoint(30.0 + 18.0 * weighted, 0.0, 50.0);
 }
@@ -249,13 +250,17 @@ std::string R8RulesEvaluator::CoachingTip(const RideEvaluationResult& r)
         switch (r.reason)
         {
         case RideOutcomeReason::HandReleaseBeforeHorn:
-            return "Keep holding grip (RT / F / RMB) for the whole ride: the rope only holds while you squeeze it.";
+            if (!c.grip_overloaded)
+            {
+                return "Keep holding grip (RT / F / RMB) for the whole ride: the rope only holds while you squeeze it.";
+            }
+            break;
         case RideOutcomeReason::FreeHandDisqualification:
             return "Keep the free arm up and away: touching the bull or yourself with it disqualifies the ride.";
         default:
             break;
         }
-        // Thrown right after a spur stroke: name the cause.
+        // Thrown or pulled loose right after a spur stroke: name the cause.
         if (c.last_spur_s >= 0.0 && r.official_time_s - c.last_spur_s <= 0.5)
         {
             std::snprintf(buffer, sizeof(buffer), c.last_spur_off_beat
@@ -263,6 +268,10 @@ std::string R8RulesEvaluator::CoachingTip(const RideEvaluationResult& r)
                     : "Thrown %.2f s after a spur: even on the beat the seat opens for a moment; spur less when you're already off-centre.",
                 r.official_time_s - c.last_spur_s);
             return buffer;
+        }
+        if (r.reason == RideOutcomeReason::HandReleaseBeforeHorn && c.grip_overloaded)
+        {
+            return "Rope grip overloaded: heavy off-centre lean or back pitch tore the rope free — stay over your hand on big landings.";
         }
         if (c.edge_fraction >= 0.10)
         {
@@ -286,11 +295,13 @@ std::string R8RulesEvaluator::CoachingTip(const RideEvaluationResult& r)
         }
     }
 
-    if (c.rider_capped_by_bull)
+    const double cap_limit = RoundHalfPoint(r.bull_points + ScoringV2::kRiderCapOverBull, 0.0, 50.0);
+    const double cap_headroom = std::max(0.0, cap_limit - r.rider_points);
+    if (c.rider_capped_by_bull || cap_headroom <= 0.0)
     {
         return "Your riding outscored this bull: marks are capped at bull + 2.5, so rank bulls pay more.";
     }
-    // Points left on the table per component (weights x 18-point rider span).
+    // Points left on the table per component (weights x 18-point rider span), bounded by bull-cap headroom.
     const double lost_control = 0.40 * 18.0 * (1.0 - c.control);
     const double lost_composure = 0.20 * 18.0 * (1.0 - c.composure);
     const double lost_rhythm = 0.25 * 18.0 * (1.0 - c.rhythm);
@@ -300,37 +311,47 @@ std::string R8RulesEvaluator::CoachingTip(const RideEvaluationResult& r)
     {
         return "Textbook ride: centred, composed, on the beat. Only a rank bull can score you higher.";
     }
+    const double avail_rhythm = std::min(lost_rhythm, cap_headroom);
+    const double avail_control = std::min(lost_control, cap_headroom);
+    const double avail_composure = std::min(lost_composure, cap_headroom);
+    const double avail_poise = std::min(lost_poise, cap_headroom);
     if (worst == lost_rhythm)
     {
         if (c.spurs_total == 0)
         {
             std::snprintf(buffer, sizeof(buffer),
                 "Spur for style: tap Space / LT as the front feet land (%u landings this ride). Worth up to +%.1f rider points.",
-                c.front_touchdowns, lost_rhythm);
+                c.front_touchdowns, avail_rhythm);
+        }
+        else if (c.spurs_on_time >= c.spurs_total)
+        {
+            std::snprintf(buffer, sizeof(buffer),
+                "All %u spurs landed on the beat (%u landings): spur every other landing for full rhythm (+%.1f available).",
+                c.spurs_on_time, c.front_touchdowns, avail_rhythm);
         }
         else
         {
             std::snprintf(buffer, sizeof(buffer),
                 "%u of %u spurs landed on the beat: tap as the front feet hit the dirt, not while the bull is in the air (+%.1f available).",
-                c.spurs_on_time, c.spurs_total, lost_rhythm);
+                c.spurs_on_time, c.spurs_total, avail_rhythm);
         }
         return buffer;
     }
     if (worst == lost_control)
     {
         std::snprintf(buffer, sizeof(buffer),
-            "Stay centred: smaller, earlier corrections keep you over the rope (control cost %.1f points).", lost_control);
+            "Stay centred: smaller, earlier corrections keep you over the rope (control cost %.1f points).", avail_control);
         return buffer;
     }
     if (worst == lost_composure)
     {
         std::snprintf(buffer, sizeof(buffer),
             "%.0f%% of the ride was spent near a fall limit: judges mark that down (%.1f points). Correct before the edge.",
-            100.0 * c.edge_fraction, lost_composure);
+            100.0 * c.edge_fraction, avail_composure);
         return buffer;
     }
     std::snprintf(buffer, sizeof(buffer),
-        "Poise: keep the free arm high and the grip short of its limit (%.1f points available).", lost_poise);
+        "Poise: keep the free arm high and the grip short of its limit (%.1f points available).", avail_poise);
     return buffer;
 }
 
