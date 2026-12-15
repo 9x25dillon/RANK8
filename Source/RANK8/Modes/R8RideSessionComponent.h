@@ -79,6 +79,16 @@ public:
 
 	const R8::Sim::R8EventNight& GetEventNight() const { return EventNight; }
 
+	/**
+	 * Event Night results come in from the fence: after the player's ride, the riders who
+	 * follow post one at a time. How many riders of this round's order the board shows now.
+	 */
+	std::size_t GetEventRevealedRiders() const;
+	/** Riders after the player are still being revealed. */
+	bool IsEventRevealing() const;
+	/** Enter during the reveal: show every result now. */
+	void SkipEventReveal() { bEventRevealing = false; }
+
 	UFUNCTION(BlueprintPure, Category = "RANK8|Mode")
 	FString GetActiveBullScoutingText() const;
 
@@ -203,6 +213,13 @@ private:
 	R8::Sim::R8EventNight EventNight;
 	int32 EventNightNumber = 0;
 	void StartNewEventNight();
+	void StartEventReveal(std::size_t AlreadyPosted);
+	bool bEventRevealing = false;
+	std::size_t EventRevealBase = 0;
+	double EventRevealStartRealSeconds = 0.0;
+	/** Real seconds before the first rival posts (lets the slow-mo play) and between posts. */
+	static constexpr double EventRevealDelaySeconds = 1.8;
+	static constexpr double EventRevealIntervalSeconds = 1.25;
 	FString ActiveBullDisplayName = TEXT("Iron Chute");
 	FName LastBullActionName = TEXT("CHUTE_HOLD");
 	uint32 BaseAssistPresetMask = 0U;

@@ -488,6 +488,76 @@ std::vector<std::size_t> R8EventNight::RoundRanking(std::size_t round) const
     return order;
 }
 
+std::vector<std::size_t> R8EventNight::StandingsAfterRiders(std::size_t ridden) const
+{
+    if (finished_ || ridden >= order_.size())
+    {
+        return Standings();
+    }
+    const std::vector<EventEntrant> as_posted = EntrantsAfterRiders(ridden);
+    std::vector<std::size_t> order(as_posted.size());
+    for (std::size_t i = 0; i < order.size(); ++i)
+    {
+        order[i] = i;
+    }
+    std::stable_sort(order.begin(), order.end(), [&as_posted](std::size_t a, std::size_t b) {
+        return BetterStanding(as_posted[a], as_posted[b]);
+    });
+    return order;
+}
+
+std::vector<EventEntrant> R8EventNight::EntrantsAfterRiders(std::size_t ridden) const
+{
+    std::vector<EventEntrant> as_posted = entrants_;
+    if (!finished_)
+    {
+        for (std::size_t i = ridden; i < order_.size(); ++i)
+        {
+            as_posted[order_[i]].rides[round_] = EventRideResult{};
+        }
+    }
+    return as_posted;
+}
+
+std::vector<std::size_t> R8EventNight::RoundRankingAfterRiders(std::size_t ridden) const
+{
+    if (finished_)
+    {
+        return RoundRanking(rounds_.size() - 1);
+    }
+    std::vector<std::size_t> ranking = RoundRanking(round_);
+    if (ridden >= order_.size())
+    {
+        return ranking;
+    }
+    std::vector<bool> posted(entrants_.size(), false);
+    for (std::size_t i = 0; i < ridden; ++i)
+    {
+        posted[order_[i]] = true;
+    }
+    std::vector<std::size_t> shown;
+    for (const std::size_t e : ranking)
+    {
+        if (posted[e])
+        {
+            shown.push_back(e);
+        }
+    }
+    return shown;
+}
+
+std::size_t R8EventNight::PlayerOrderPosition() const
+{
+    for (std::size_t i = 0; i < order_.size(); ++i)
+    {
+        if (order_[i] == PlayerIndex())
+        {
+            return i;
+        }
+    }
+    return order_.size();
+}
+
 EventRideResult R8EventNight::RideScripted(
     const RivalProfile& rival,
     const RideSimConfig& base,

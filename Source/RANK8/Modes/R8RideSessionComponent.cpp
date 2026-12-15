@@ -313,17 +313,43 @@ void UR8RideSessionComponent::PrepareNextModeAttempt()
 			StartNewEventNight();
 			return;
 		}
+		bEventRevealing = false;
 		if (EventNight.RoundResolved())
 		{
 			EventNight.AdvanceRound();
-			// Missed the short go: the rest of the field rides it now and the board shows it.
+			// Missed the short go: the rest of the field rides it now, posting one at a time.
 			if (!EventNight.IsFinished() && !EventNight.PlayerRidesCurrentRound())
 			{
 				EventNight.ResolveRoundWithoutPlayer();
+				StartEventReveal(0);
 			}
 		}
 		ConfigureDrawForCurrentMode();
 	}
+}
+
+void UR8RideSessionComponent::StartEventReveal(std::size_t AlreadyPosted)
+{
+	EventRevealBase = AlreadyPosted;
+	EventRevealStartRealSeconds = FPlatformTime::Seconds();
+	bEventRevealing = AlreadyPosted < EventNight.RidingOrder().size();
+}
+
+std::size_t UR8RideSessionComponent::GetEventRevealedRiders() const
+{
+	const std::size_t All = EventNight.RidingOrder().size();
+	if (!bEventRevealing || EventNight.IsFinished())
+	{
+		return All;
+	}
+	const double Elapsed = FPlatformTime::Seconds() - EventRevealStartRealSeconds - EventRevealDelaySeconds;
+	const std::size_t Posted = Elapsed < 0.0 ? 0U : 1U + static_cast<std::size_t>(Elapsed / EventRevealIntervalSeconds);
+	return FMath::Min(All, EventRevealBase + Posted);
+}
+
+bool UR8RideSessionComponent::IsEventRevealing() const
+{
+	return bEventRevealing && !EventNight.IsFinished() && GetEventRevealedRiders() < EventNight.RidingOrder().size();
 }
 
 FString UR8RideSessionComponent::GetExperienceBannerText() const
@@ -348,8 +374,8 @@ FString UR8RideSessionComponent::GetExperienceBannerText() const
 		{
 			return TEXT("EVENT NIGHT — no bulls loaded  (M)");
 		}
-		const std::vector<std::size_t> Order = EventNight.Standings();
-		const auto& Entrants = EventNight.Entrants();
+		const std::vector<std::size_t> Order = EventNight.StandingsAfterRiders(GetEventRevealedRiders());
+		const std::vector<R8::Sim::EventEntrant> Entrants = EventNight.EntrantsAfterRiders(GetEventRevealedRiders());
 		const int32 Place = 1 + static_cast<int32>(
 			std::find(Order.begin(), Order.end(), R8::Sim::R8EventNight::PlayerIndex()) - Order.begin());
 		const auto& You = Entrants[R8::Sim::R8EventNight::PlayerIndex()];
@@ -524,6 +550,7 @@ void UR8RideSessionComponent::ResetSession()
 		TurnedOut.total_points = 0.0;
 		TurnedOut.official_time_s = Simulation.Clock().TimeSeconds();
 		EventNight.RecordPlayerRide(TurnedOut, BaseAssistPresetMask != 0U);
+		StartEventReveal(EventNight.PlayerOrderPosition() + 1);
 		UE_LOG(LogRANK8, Log, TEXT("RANK8: Event Night ride abandoned at %.2fs: posted as no score."), TurnedOut.official_time_s);
 	}
 	EndOutcomeSlowMo();
@@ -989,6 +1016,7 @@ void UR8RideSessionComponent::StepSimulationFixed()
 		{
 			// Posts the player's ride (assisted rides are exhibition), then the rivals ride their draws.
 			EventNight.RecordPlayerRide(Evaluation, !Evaluation.is_unassisted_competitive);
+			StartEventReveal(EventNight.PlayerOrderPosition() + 1);
 		}
 
 		PulseControllerHaptic(Evaluation.qualified ? 0.70f : 0.95f, Evaluation.qualified ? 0.30f : 0.22f);

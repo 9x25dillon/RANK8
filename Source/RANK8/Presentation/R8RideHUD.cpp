@@ -676,11 +676,16 @@ void AR8RideHUD::DrawEventNightBoard(const AR8RideGameMode& RideGM, const UR8Rid
 	const std::size_t Round = Event.CurrentRound();
 	const bool bShowRound = Event.RoundResolved() || Event.IsFinished();
 	const std::size_t ShownRound = Event.IsFinished() ? Event.RoundCount() - 1 : Round;
-	const std::vector<std::size_t> RoundOrder = bShowRound ? Event.RoundRanking(ShownRound) : std::vector<std::size_t>{};
-	const std::vector<std::size_t> Order = Event.Standings();
+	// Results come in from the fence: riders after the player post one at a time.
+	const std::size_t Revealed = Session.GetEventRevealedRiders();
+	const bool bRevealing = bShowRound && Session.IsEventRevealing();
+	const std::vector<std::size_t> RoundOrder = bShowRound ? Event.RoundRankingAfterRiders(Revealed) : std::vector<std::size_t>{};
+	const std::vector<std::size_t> Order = Event.StandingsAfterRiders(Revealed);
+	const std::vector<R8::Sim::EventEntrant> Posted = Event.EntrantsAfterRiders(Revealed);
+	const std::size_t JustPosted = bRevealing && Revealed > 0 ? Event.RidingOrder()[Revealed - 1] : Entrants.size();
 
 	const bool bPreRide = !bShowRound && Event.PlayerRidesCurrentRound();
-	const float Rows = static_cast<float>(RoundOrder.size() + Order.size()) + 5.5f +
+	const float Rows = static_cast<float>(RoundOrder.size() + Order.size()) + 5.5f + (bRevealing ? 1.2f : 0.0f) +
 		(bPreRide ? static_cast<float>(Event.RidingOrder().size()) + 3.6f + (Event.IsCutRound() ? 1.0f : 0.0f) : 0.0f);
 	const float CardH = Rows * RowH + Pad * 2.0f + 8.0f * UiScale;
 	DrawRect(FLinearColor(0.01f, 0.015f, 0.025f, 0.88f), X, TopY, CardW, CardH);
@@ -716,8 +721,22 @@ void AR8RideHUD::DrawEventNightBoard(const AR8RideGameMode& RideGM, const UR8Rid
 			const auto& E = Entrants[I];
 			const auto& Ride = E.rides[ShownRound];
 			const FString Line = FString::Printf(TEXT("%-16s %s"), UTF8_TO_TCHAR(E.name.c_str()), *RideCell(Ride));
-			DrawText(Line, E.is_player ? kCyan : (Ride.Counts() ? kOk : kText), X + Pad, Y, SmallFont, S);
+			if (I == JustPosted)
+			{
+				DrawRect(FLinearColor(0.95f, 0.75f, 0.25f, 0.16f), X + Pad - 4.0f * UiScale, Y - 1.0f * UiScale, CardW - Pad * 2.0f + 8.0f * UiScale, RowH);
+			}
+			DrawText(Line, E.is_player ? kCyan : (I == JustPosted ? kWarn : (Ride.Counts() ? kOk : kText)), X + Pad, Y, SmallFont, S);
 			Y += RowH;
+		}
+		if (bRevealing)
+		{
+			const std::size_t Next = Event.RidingOrder()[Revealed];
+			const auto& Ride = Entrants[Next].rides[ShownRound];
+			const FString Chute = FString::Printf(TEXT("IN THE CHUTE: %s on %s   (%d to come)"),
+				UTF8_TO_TCHAR(Entrants[Next].name.c_str()), UTF8_TO_TCHAR(Bulls[Ride.bull_index].display_name.c_str()),
+				static_cast<int32>(Event.RidingOrder().size() - Revealed));
+			DrawText(Chute, kCyan, X + Pad, Y + RowH * 0.2f, SmallFont, S);
+			Y += RowH * 1.2f;
 		}
 		Y += RowH * 0.5f;
 	}
@@ -806,7 +825,7 @@ void AR8RideHUD::DrawEventNightBoard(const AR8RideGameMode& RideGM, const UR8Rid
 	Y += RowH;
 	for (std::size_t P = 0; P < Order.size(); ++P)
 	{
-		const auto& E = Entrants[Order[P]];
+		const auto& E = Posted[Order[P]];
 		const FString Line = FString::Printf(TEXT("%d. %-18s %3d   %8.1f"),
 			static_cast<int32>(P) + 1, UTF8_TO_TCHAR(E.name.c_str()), E.QualifiedRides(), E.Aggregate());
 		const FLinearColor Col = E.is_player ? kCyan : (P == 0 ? kWarn : kText);
@@ -820,7 +839,11 @@ void AR8RideHUD::DrawEventNightBoard(const AR8RideGameMode& RideGM, const UR8Rid
 	Y += RowH * 0.3f;
 
 	FString Footer;
-	if (Event.IsFinished())
+	if (bRevealing)
+	{
+		Footer = TEXT("Enter/(A): show all results");
+	}
+	else if (Event.IsFinished())
 	{
 		Footer = TEXT("Enter/(A): start a new Event Night");
 	}

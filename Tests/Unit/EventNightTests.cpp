@@ -291,6 +291,48 @@ void TestRidingOrder(const std::vector<EventBullEntry>& bulls)
     Expect(!order2.empty() && order2.front() == standings.back(), "round 2: the last-placed rider goes first");
 }
 
+void TestRevealAfterRiders(const std::vector<EventBullEntry>& bulls)
+{
+    // Revealing a resolved round rider by rider replays the standings as they stood.
+    for (std::uint64_t seed : {5ULL, 21ULL, 580001ULL})
+    {
+        R8EventNight event;
+        if (!StartDefault(event, bulls, seed))
+        {
+            ++failures;
+            return;
+        }
+        event.RecordPlayerRide(FakeRide(true, 78.0), false);
+        event.AdvanceRound(); // round 2: real prior standings to move
+        const std::size_t you = event.PlayerOrderPosition();
+        Expect(you < event.RidingOrder().size() && event.RidingOrder()[you] == R8EventNight::PlayerIndex(),
+            "the player's order position points at the player");
+        const auto before = event.Standings();
+        Expect(event.StandingsAfterRiders(you) == before, "before the player rides, the reveal shows the live standings");
+        event.RecordPlayerRide(FakeRide(true, 81.5), false);
+        const std::size_t n = event.RidingOrder().size();
+        Expect(event.StandingsAfterRiders(you) == before, "hiding the player and everyone after replays the pre-ride standings");
+        Expect(event.StandingsAfterRiders(n) == event.Standings(), "a full reveal is the final standings");
+        Expect(event.RoundRankingAfterRiders(n) == event.RoundRanking(event.CurrentRound()), "a full reveal is the full round");
+        for (std::size_t k = 0; k <= n; ++k)
+        {
+            Expect(event.RoundRankingAfterRiders(k).size() == k, "each step of the reveal posts exactly one more ride");
+            // What the board prints must be the record as posted, not the final one.
+            const auto posted = event.EntrantsAfterRiders(k);
+            for (std::size_t i = 0; i < n; ++i)
+            {
+                const std::size_t e = event.RidingOrder()[i];
+                const bool shown = posted[e].rides[event.CurrentRound()].ridden;
+                Expect(shown == (i < k), "a rider's ride this round shows only once they have posted");
+                if (i >= k)
+                {
+                    Expect(posted[e].QualifiedRides() <= event.Entrants()[e].QualifiedRides(), "a hidden ride never adds to the record");
+                }
+            }
+        }
+    }
+}
+
 void TestLeadTarget(const std::vector<EventBullEntry>& bulls)
 {
     // Two rivals: one who always rides (kp high), one who never does. Check the target arithmetic.
@@ -612,6 +654,7 @@ int main(int argc, char** argv)
     TestStandingsOrdering(bulls);
     TestTieBreakOnSecondsRidden(bulls);
     TestRidingOrder(bulls);
+    TestRevealAfterRiders(bulls);
     TestLeadTarget(bulls);
     TestCutTarget(bulls);
     TestShortGoField(bulls);

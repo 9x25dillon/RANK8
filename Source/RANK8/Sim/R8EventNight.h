@@ -164,6 +164,19 @@ public:
     /** Entrant indices, best first. */
     [[nodiscard]] std::vector<std::size_t> Standings() const;
 
+    /**
+     * For revealing a resolved round one rider at a time: the standings as they stood once
+     * the first `ridden` riders of this round's order had posted (later riders' rides this
+     * round left out). `ridden >= RidingOrder().size()` gives Standings().
+     */
+    [[nodiscard]] std::vector<std::size_t> StandingsAfterRiders(std::size_t ridden) const;
+    /** Every entrant's record as it stood once the first `ridden` riders of this round had posted. */
+    [[nodiscard]] std::vector<EventEntrant> EntrantsAfterRiders(std::size_t ridden) const;
+    /** This round's ranking restricted to the first `ridden` riders of the order. */
+    [[nodiscard]] std::vector<std::size_t> RoundRankingAfterRiders(std::size_t ridden) const;
+    /** The player's position in this round's riding order, or RidingOrder().size() if they sit it out. */
+    [[nodiscard]] std::size_t PlayerOrderPosition() const;
+
     /** Entrant indices who rode `round`, best ride first (qualified, then points, then time). */
     [[nodiscard]] std::vector<std::size_t> RoundRanking(std::size_t round) const;
 

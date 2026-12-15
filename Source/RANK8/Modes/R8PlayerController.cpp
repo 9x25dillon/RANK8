@@ -298,6 +298,11 @@ void AR8PlayerController::OnReady()
 	switch (RideGM->GetRidePhase())
 	{
 	case ER8RidePhase::PreRideChute:
+		if (ReadySession && ReadySession->IsEventRevealing())
+		{
+			ReadySession->SkipEventReveal(); // first press: every result now; next press moves on
+			return;
+		}
 		if (ReadySession && !ReadySession->CanStartRide())
 		{
 			// Event Night board is up (round resolved, sat out, or final): Enter advances the card.
@@ -315,6 +320,11 @@ void AR8PlayerController::OnReady()
 		break;
 	case ER8RidePhase::QualifiedHorn:
 	case ER8RidePhase::BuckOff:
+		if (ReadySession && ReadySession->IsEventRevealing())
+		{
+			ReadySession->SkipEventReveal();
+			return;
+		}
 		if (UR8RideSessionComponent* Session = RideGM->GetRideSession())
 		{
 			Session->PrepareNextModeAttempt();
