@@ -1,4 +1,4 @@
-// RANK//8 — Player controller: keyboard/gamepad -> UR8InputSampler (R8-011)
+// RANK//8 — Player controller: keyboard/gamepad -> UR8InputSampler, cameras, replay & bull selection
 
 #pragma once
 
@@ -12,23 +12,23 @@ class AR8RideGameMode;
 class UR8InputSampler;
 
 /**
- * Routes player input into the rider's UR8InputSampler once per frame.
+ * Routes player input into the rider's UR8InputSampler once per frame and binds
+ * Ride Lab / Quick Ride controls without editor-authored input assets (§5.1):
  *
- * Input actions and the mapping context are built in C++ at runtime so the
- * project stays playable without editor-authored input assets. Keyboard and
- * gamepad are both first-class (design doc §5.1):
- *
- *   Pelvis lean / fore-aft  : A/D, W/S          | Left stick
- *   Torso twist / extension : Left/Right, Up/Down | Right stick (right = turn right)
- *   Leg squeeze             : Space             | Left trigger
- *   Open riding hand        : F                 | Right trigger
- *   Chute ready             : Enter             | A / South
- *   Back to chute           : R                 | B / East
- *   Toggle telemetry        : F1                | Back / Special Left
- *
- * The riding hand is closed by default and the open-hand input eases it, so
- * nobody has to hold an analog trigger just to stay on the bull. A full
- * press is an explicit release (no score before the horn).
+ *   Pelvis lean / fore-aft  : A/D, W/S            | Left stick
+ *   Torso twist / free-arm  : Left/Right, Up/Down | Right stick
+ *   Leg squeeze             : Space               | Left trigger (hold)
+ *   Riding-hand grip (hold) : R-Shift / RMB / F   | Right trigger (hold)
+ *   Stability focus / speed : Left Shift / V      | Left bumper (assist in ride; speed in replay)
+ *   Replay play / pause     : Tab                 | Right bumper
+ *   Chute ready / retry     : Enter               | A / South
+ *   New seed variation      : N                   | X / West
+ *   Back to chute           : R                   | B / East
+ *   Camera cycle            : C                   | Y / North
+ *   Prev / next bull, scrub : [ and ]             | D-Pad Left / Right
+ *   Replay bookmarks 1..3   : 1 / 2 / 3           | —
+ *   Skill / assist preset   : G                   | —
+ *   Toggle telemetry / plot : F1 / F2             | Back / Special Left
  */
 UCLASS()
 class RANK8_API AR8PlayerController : public APlayerController
@@ -43,27 +43,39 @@ public:
 	UFUNCTION(BlueprintPure, Category = "RANK8|Input")
 	bool IsTelemetryVisible() const { return bShowTelemetry; }
 
-	/** Console: same as the Ready button (start, or retry after a ride). */
+	UFUNCTION(BlueprintPure, Category = "RANK8|Input")
+	bool IsChartVisible() const { return bShowChart; }
+
+	UFUNCTION(BlueprintPure, Category = "RANK8|Input")
+	bool IsVectorsVisible() const { return bShowVectors; }
+
+	UFUNCTION(BlueprintPure, Category = "RANK8|Input")
+	bool IsBullBookVisible() const { return bShowBullBook; }
+
+	UFUNCTION(BlueprintPure, Category = "RANK8|Input")
+	bool NeedsGripWrapReminder() const { return GripWrapReminderSeconds > 0.0f; }
+
 	UFUNCTION(Exec)
 	void R8Ready() { OnReady(); }
 
-	/** Console: same as the back-to-chute button. */
 	UFUNCTION(Exec)
 	void R8Reset() { OnResetToChute(); }
 
-	/** Console: draw bull seed N and return to the chute (seed 1 never nose-dives; try 6). */
 	UFUNCTION(Exec)
 	void R8Seed(int32 BullSeed);
 
-	/** Console: replay the last ride (bull and rider posture, including fore-aft pitch). */
+	UFUNCTION(Exec)
+	void R8Bull(const FString& ProfileId);
+
 	UFUNCTION(Exec)
 	void R8Replay();
 
-	/** Gamepad stick dead zone (radial, 0..1). */
+	UFUNCTION(Exec)
+	void R8Camera() { OnCycleCamera(); }
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RANK8|Input", meta = (ClampMin = 0, ClampMax = 0.9))
 	float StickDeadZone = 0.15f;
 
-	/** Gamepad trigger dead zone (0..1). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RANK8|Input", meta = (ClampMin = 0, ClampMax = 0.9))
 	float TriggerDeadZone = 0.05f;
 
@@ -81,8 +93,22 @@ private:
 	AR8RideGameMode* GetRideGameMode() const;
 
 	void OnReady();
+	void OnNewSeedVariation();
 	void OnResetToChute();
+	void OnReplayToggle();
+	void OnLeftBumperOrSpeed();
+	void OnStepLeft();
+	void OnStepRight();
+	void OnBookmark1();
+	void OnBookmark2();
+	void OnBookmark3();
+	void OnCycleCamera();
+	void OnCycleAssistPreset();
+	void OnCycleExperienceMode();
+	void OnToggleBullBook();
 	void OnToggleTelemetry();
+	void OnToggleChart();
+	void OnToggleVectors();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> RideContext;
@@ -97,16 +123,65 @@ private:
 	TObjectPtr<UInputAction> LegSqueezeAction;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UInputAction> OpenHandAction;
+	TObjectPtr<UInputAction> GripAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> StabilityHoldAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ReplayAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ReplaySpeedAction;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> ReadyAction;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> NewVariationAction;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> ResetAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> StepLeftAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> StepRightAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> Bookmark1Action;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> Bookmark2Action;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> Bookmark3Action;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> CameraAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> AssistPresetAction;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> TelemetryAction;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ChartAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> VectorsAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ExperienceModeAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> BullBookAction;
+
 	bool bShowTelemetry = true;
+	bool bShowChart = true;
+	bool bShowVectors = true;
+	bool bShowBullBook = false;
+	float GripWrapReminderSeconds = 0.0f;
 };

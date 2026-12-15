@@ -28,7 +28,7 @@ struct FR8SampledRideInput
 	float LegSqueeze = 0.0f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "RANK8|Input")
-	float GripRequest = 1.0f;
+	float GripRequest = 0.0f;
 };
 
 /**

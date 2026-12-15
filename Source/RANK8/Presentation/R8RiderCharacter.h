@@ -1,9 +1,10 @@
-// RANK//8 — Rider presentation character (driven by simulation state)
+// RANK//8 — Articulated rider presentation character & multi-camera adapter
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "Core/RideEvent.h"
 #include "R8RiderCharacter.generated.h"
 
 class AR8BullActor;
@@ -12,14 +13,20 @@ class USpringArmComponent;
 class UStaticMeshComponent;
 class UR8InputSampler;
 
+UENUM(BlueprintType)
+enum class ER8CameraMode : uint8
+{
+	Chase       UMETA(DisplayName = "Chase"),
+	Broadcast   UMETA(DisplayName = "Broadcast"),
+	RiderPOV    UMETA(DisplayName = "Rider POV"),
+	OrbitReplay UMETA(DisplayName = "Orbit")
+};
+
 /**
- * Presentation adapter for the rider.
- * Owns the input sampler component and applies simulated lean/posture updates
- * from the authoritative simulation state without bypassing physical constraints.
- *
- * Until a rigged rider exists it draws placeholder proxies (pelvis, torso,
- * head, legs) and carries the Ride Lab chase camera. Once mounted, character
- * movement and collision are off: the bull carries the rider.
+ * Presentation adapter for the rider (design doc §7.3, §7.5).
+ * Applies authoritative simulated lean/twist/pitch/free-arm/leg-squeeze posture,
+ * provides four camera perspectives, and plays a non-authoritative post-ride
+ * buck-off dismount after a failed attempt.
  */
 UCLASS()
 class RANK8_API AR8RiderCharacter : public ACharacter
@@ -29,16 +36,39 @@ class RANK8_API AR8RiderCharacter : public ACharacter
 public:
 	AR8RiderCharacter();
 
-	/**
-	 * Apply simulated posture (radians, SI): +lean = right, +twist = left/CCW from above,
-	 * +pitch = torso toward the bull's head.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "RANK8|Rider")
-	void ApplySimulatedPosture(float PelvisLeanRad, float TorsoTwistRad, float PelvisPitchRad = 0.0f);
+	virtual void Tick(float DeltaSeconds) override;
 
-	/** Seat the rider on the bull's saddle anchor. Safe to call more than once. */
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Rider")
+	void ApplySimulatedPosture(
+		float PelvisLeanRad,
+		float TorsoTwistRad,
+		float PelvisPitchRad = 0.0f,
+		float FreeArmElevationRad = 0.65f,
+		float LegSqueeze = 0.0f,
+		bool bHandAttached = true);
+
+	/** Seat the rider on the bull's saddle anchor and clear any post-ride dismount offset. */
 	UFUNCTION(BlueprintCallable, Category = "RANK8|Rider")
 	void MountOnBull(AR8BullActor* Bull);
+
+	/** Snap rider back onto saddle after a buck-off dismount or before replay. */
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Rider")
+	void SnapBackToSaddle();
+
+	/** Launch non-authoritative visual buck-off trajectory after authoritative failure (§7.3). */
+	void TriggerBuckOffDismount(R8::Core::RideFallDirection Direction);
+
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Camera")
+	ER8CameraMode CycleCameraMode();
+
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Camera")
+	void SetCameraMode(ER8CameraMode NewMode);
+
+	UFUNCTION(BlueprintPure, Category = "RANK8|Camera")
+	ER8CameraMode GetCameraMode() const { return CameraMode; }
+
+	UFUNCTION(BlueprintPure, Category = "RANK8|Camera")
+	FString GetCameraModeLabel() const;
 
 	UFUNCTION(BlueprintPure, Category = "RANK8|Rider")
 	UR8InputSampler* GetInputSampler() const { return InputSampler; }
@@ -47,7 +77,10 @@ public:
 	FLinearColor ShirtColor = FLinearColor(0.75f, 0.22f, 0.12f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RANK8|Rider")
-	FLinearColor JeansColor = FLinearColor(0.16f, 0.24f, 0.45f);
+	FLinearColor ChapsColor = FLinearColor(0.14f, 0.18f, 0.34f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RANK8|Rider")
+	FLinearColor HatColor = FLinearColor(0.10f, 0.09f, 0.08f);
 
 protected:
 	virtual void BeginPlay() override;
@@ -55,7 +88,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
 	TObjectPtr<UR8InputSampler> InputSampler;
 
-	/** Pelvis joint: lean and twist rotate everything above it. */
+	/** Offset node used solely for post-ride buck-off dismount animation; zero while mounted. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TObjectPtr<USceneComponent> DismountRoot;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
 	TObjectPtr<USceneComponent> TorsoPivot;
 
@@ -66,6 +102,24 @@ protected:
 	TObjectPtr<UStaticMeshComponent> HeadProxy;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TObjectPtr<UStaticMeshComponent> HatBrimProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TObjectPtr<UStaticMeshComponent> HatCrownProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TObjectPtr<USceneComponent> RidingArmPivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TObjectPtr<UStaticMeshComponent> RidingArmProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TObjectPtr<USceneComponent> FreeArmPivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TObjectPtr<UStaticMeshComponent> FreeArmProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
 	TObjectPtr<UStaticMeshComponent> PelvisProxy;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
@@ -74,7 +128,6 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
 	TObjectPtr<UStaticMeshComponent> RightLegProxy;
 
-	/** Chase camera: follows the bull's heading with lag, ignores its pitch and roll. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Camera")
 	TObjectPtr<USpringArmComponent> ChaseArm;
 
@@ -89,4 +142,15 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
 	float CurrentPelvisPitchRad = 0.0f;
+
+private:
+	void RefreshCameraRig();
+
+	ER8CameraMode CameraMode = ER8CameraMode::Chase;
+	float OrbitAngleDeg = 25.0f;
+	bool bDismounting = false;
+	float DismountElapsedSeconds = 0.0f;
+	FVector DismountVelocityLocalCmps = FVector::ZeroVector;
+	FVector DismountOffsetLocalCm = FVector::ZeroVector;
+	FRotator DismountTumbleDeg = FRotator::ZeroRotator;
 };

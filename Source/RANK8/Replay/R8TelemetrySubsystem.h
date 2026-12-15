@@ -24,6 +24,15 @@ struct FR8TelemetrySample
 	float PelvisForeAft = 0.0f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "RANK8|Telemetry")
+	float TorsoTwist = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RANK8|Telemetry")
+	float TorsoExtension = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RANK8|Telemetry")
+	float LegSqueeze = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RANK8|Telemetry")
 	float GripRequest = 1.0f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "RANK8|Telemetry")
@@ -31,6 +40,27 @@ struct FR8TelemetrySample
 
 	UPROPERTY(BlueprintReadOnly, Category = "RANK8|Telemetry")
 	double RiderLeanRad = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RANK8|Telemetry")
+	double RiderPitchRad = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RANK8|Telemetry")
+	double RiderTwistRad = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RANK8|Telemetry")
+	double RiderFreeArmRad = 0.65;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RANK8|Telemetry")
+	double GripLoadN = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RANK8|Telemetry")
+	double GripCapacityN = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RANK8|Telemetry")
+	int32 HoofContactCount = 4;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RANK8|Telemetry")
+	FString BullAction = TEXT("CHUTE_HOLD");
 
 	UPROPERTY(BlueprintReadOnly, Category = "RANK8|Telemetry")
 	bool bHandAttached = true;
@@ -60,6 +90,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "RANK8|Telemetry")
 	int32 GetSampleCount() const { return Samples.Num(); }
+
+	const TArray<FR8TelemetrySample>& GetSamples() const { return Samples; }
 
 	/** Maximum retained samples per ride (30 s * 120 Hz = 3600). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RANK8|Telemetry")

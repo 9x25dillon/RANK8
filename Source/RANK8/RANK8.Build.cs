@@ -22,6 +22,7 @@ public class RANK8 : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"EngineCameras" // Perlin camera-shake patterns (Runtime plugin, enabled by default)
 		});
 	}
 }

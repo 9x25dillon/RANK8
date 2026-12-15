@@ -1,4 +1,4 @@
-// RANK//8 — Ride Lab HUD: clock, outcome slate and diagnostic telemetry
+// RANK//8 — Broadcast & Ride Lab HUD: letterbox, 100-pt score, Bull Book, 3D force vectors & oscilloscope
 
 #pragma once
 
@@ -7,15 +7,11 @@
 #include "R8RideHUD.generated.h"
 
 class AR8RideGameMode;
+class UR8ReplaySubsystem;
 class UR8RideSessionComponent;
 
 /**
- * Canvas-drawn Ride Lab HUD (design doc §11.1, R8-028 groundwork).
- *
- * Always shows the eight-second clock (0.01 s display; adjudication stays at
- * tick resolution) and the outcome slate. The telemetry panel (grip load vs
- * capacity, lean vs fall angle, hand state, input echo) is toggled by the
- * player controller and is on by default in the lab.
+ * Canvas-drawn broadcast + developer Ride Lab HUD (§11.1–11.3, R8-028, R8-035).
  */
 UCLASS()
 class RANK8_API AR8RideHUD : public AHUD
@@ -26,11 +22,19 @@ public:
 	virtual void DrawHUD() override;
 
 private:
-	void DrawClockAndOutcome(const AR8RideGameMode& RideGM, const UR8RideSessionComponent& Session);
-	void DrawTelemetryPanel(const AR8RideGameMode& RideGM, const UR8RideSessionComponent& Session);
-	void DrawPromptLine(const AR8RideGameMode& RideGM);
+	void DrawReplayLetterbox(const UR8RideSessionComponent& Session, const UR8ReplaySubsystem* Replay);
+	void DrawWorldPhysicsVectors(const UR8RideSessionComponent& Session, const UR8ReplaySubsystem* Replay);
+	void DrawClockOutcomeAndScore(const AR8RideGameMode& RideGM, const UR8RideSessionComponent& Session);
+	void DrawTelemetryPanel(
+		const AR8RideGameMode& RideGM,
+		const UR8RideSessionComponent& Session,
+		const UR8ReplaySubsystem* Replay);
+	void DrawOscilloscopeChart(
+		const UR8RideSessionComponent& Session,
+		const UR8ReplaySubsystem* Replay);
+	void DrawBullBookCard(const UR8RideSessionComponent& Session);
+	void DrawPromptLine(const AR8RideGameMode& RideGM, const UR8ReplaySubsystem* Replay);
 
-	/** Labelled horizontal bar; Fraction is clamped to 0..1. Returns the next row's Y. */
 	float DrawBar(float X, float Y, const FString& Label, const FString& ValueText, float Fraction, const FLinearColor& FillColor);
 
 	float UiScale = 1.0f;

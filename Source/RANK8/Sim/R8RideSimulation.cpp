@@ -1,9 +1,29 @@
 #include "Sim/R8RideSimulation.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 
 namespace R8::Sim
 {
+
+namespace
+{
+
+const char* DirectionLabel(Core::RideFallDirection dir)
+{
+    switch (dir)
+    {
+    case Core::RideFallDirection::Left: return "left lean";
+    case Core::RideFallDirection::Right: return "right lean";
+    case Core::RideFallDirection::Forward: return "fwd pitch";
+    case Core::RideFallDirection::Back: return "back pitch";
+    case Core::RideFallDirection::None:
+    default: return "posture";
+    }
+}
+
+} // namespace
 
 void R8RideSimulation::Begin(const RideSimConfig& config)
 {
@@ -22,11 +42,13 @@ void R8RideSimulation::Begin(const RideSimConfig& config)
     ruleset_ = Rules::RulesetConfig{};
     ruleset_.ruleset_version = config_.ruleset_version;
     ruleset_.qualification_duration_s = static_cast<double>(config_.qualification_duration_s);
+    ruleset_.min_free_hand_confidence = config_.min_free_hand_confidence;
+    ruleset_.assistance_level = config_.assistance_level;
 
     bull_policy_.Reset(config_.bull_seed, config_.bull);
     rider_controller_ = Rider::R8RiderController(config_.rider);
     dynamics_ = Dynamics::R8DynamicsWorld(
-        Dynamics::DirtContactProfile{},
+        config_.dirt,
         config_.rider_body,
         config_.bull.mass_kg);
 
@@ -38,7 +60,11 @@ void R8RideSimulation::Begin(const RideSimConfig& config)
     dynamics_.Reset(state_);
 
     events_.clear();
+    top_moments_.clear();
+    score_telemetry_ = Rules::RideScoreTelemetry{};
     evaluation_ = Rules::RideEvaluationResult{};
+    prev_bull_action_ = BullAI::BullActionKind::ChuteHold;
+    accumulated_assist_mask_ = config_.assistance_level;
     command_sequence_ = 0;
     horn_emitted_ = false;
     active_ = true;
@@ -49,12 +75,129 @@ void R8RideSimulation::Reset()
     active_ = false;
     horn_emitted_ = false;
     command_sequence_ = 0;
+    accumulated_assist_mask_ = 0;
+    prev_bull_action_ = BullAI::BullActionKind::ChuteHold;
     clock_.Reset(0);
     events_.clear();
+    top_moments_.clear();
+    score_telemetry_ = Rules::RideScoreTelemetry{};
     evaluation_ = Rules::RideEvaluationResult{};
     state_ = Core::RideState{};
     state_.phase = Core::RidePhase::Ready;
+    bull_policy_.Reset(config_.bull_seed, config_.bull);
     dynamics_.Reset(state_);
+}
+
+void R8RideSimulation::AccumulateScoreAndBookmarks(
+    std::uint64_t tick,
+    double sim_time_s,
+    BullAI::BullActionKind bull_action,
+    const Core::RideInputCommand& input,
+    const Dynamics::DynamicsStepReport& report)
+{
+    ++score_telemetry_.ticks_observed;
+
+    const double clearance_m = std::max(0.0, state_.bull.position_m.value.z - config_.dirt.bull_standing_height_m);
+    const double pitch_rate = std::abs(state_.bull.angular_velocity_radps.value.y);
+    const double yaw_rate = std::abs(state_.bull.angular_velocity_radps.value.z);
+    const double roll_rate = std::abs(state_.bull.angular_velocity_radps.value.x);
+
+    score_telemetry_.peak_bull_clearance_m = std::max(score_telemetry_.peak_bull_clearance_m, clearance_m);
+    score_telemetry_.sum_bull_clearance_m += clearance_m;
+    score_telemetry_.peak_bull_pitch_rate_radps = std::max(score_telemetry_.peak_bull_pitch_rate_radps, pitch_rate);
+    score_telemetry_.sum_bull_pitch_rate_radps += pitch_rate;
+    score_telemetry_.peak_bull_yaw_rate_radps = std::max(score_telemetry_.peak_bull_yaw_rate_radps, yaw_rate);
+    score_telemetry_.sum_bull_roll_yaw_activity += yaw_rate + 0.65 * roll_rate;
+    score_telemetry_.peak_bull_accel_g = std::max(score_telemetry_.peak_bull_accel_g, report.bull_accel_g);
+    score_telemetry_.sum_bull_accel_g += report.bull_accel_g;
+
+    if (bull_action != BullAI::BullActionKind::ChuteHold &&
+        bull_action != BullAI::BullActionKind::AcquireFooting &&
+        bull_action != BullAI::BullActionKind::Recovery &&
+        bull_action != BullAI::BullActionKind::WindDown)
+    {
+        score_telemetry_.distinct_bull_action_mask |= (1U << static_cast<unsigned>(bull_action));
+    }
+    if (bull_action == BullAI::BullActionKind::Reverse && prev_bull_action_ != BullAI::BullActionKind::Reverse)
+    {
+        ++score_telemetry_.direction_reversals;
+    }
+    prev_bull_action_ = bull_action;
+
+    const double side_frac = std::abs(report.rider_pelvis_lean_rad) / std::max(0.1, config_.rider_body.fall_angle_rad);
+    const double pitch_limit = report.rider_pelvis_pitch_rad >= 0.0
+        ? config_.rider_body.fall_pitch_forward_rad
+        : config_.rider_body.fall_pitch_back_rad;
+    const double pitch_frac = std::abs(report.rider_pelvis_pitch_rad) / std::max(0.1, pitch_limit);
+    const double peak_frac = std::max(side_frac, pitch_frac);
+
+    score_telemetry_.sum_sq_normalized_excursion += 0.5 * (side_frac * side_frac + pitch_frac * pitch_frac);
+    score_telemetry_.peak_recovered_excursion = std::max(score_telemetry_.peak_recovered_excursion, peak_frac);
+
+    // Reward counter-steering in opposition to active lean/pitch error (or staying centered when small).
+    const bool lateral_ok = std::abs(report.rider_pelvis_lean_rad) < 0.08 ||
+        (input.pelvis_lateral * report.rider_pelvis_lean_rad) < 0.0;
+    const bool pitch_ok = std::abs(report.rider_pelvis_pitch_rad) < 0.08 ||
+        (input.pelvis_fore_aft * report.rider_pelvis_pitch_rad) < 0.0;
+    score_telemetry_.sum_counter_alignment += (lateral_ok ? 0.5 : 0.0) + (pitch_ok ? 0.5 : 0.0);
+
+    const double arm_poise = std::clamp((report.rider_free_arm_elevation_rad + 0.1) / 0.85, 0.0, 1.0);
+    score_telemetry_.sum_free_arm_poise += arm_poise;
+
+    if (state_.grip_capacity_n > 1.0)
+    {
+        const double headroom = std::clamp(1.0 - state_.grip_load_n / state_.grip_capacity_n, 0.0, 1.0);
+        score_telemetry_.min_grip_headroom_ratio = std::min(score_telemetry_.min_grip_headroom_ratio, headroom);
+    }
+
+    // Track top 3 destabilizing moments separated by at least 0.65 s for replay bookmarks (§11.2).
+    if (peak_frac >= 0.22)
+    {
+        Core::RideFallDirection dom = Core::RideFallDirection::None;
+        if (side_frac >= pitch_frac)
+        {
+            dom = report.rider_pelvis_lean_rad >= 0.0 ? Core::RideFallDirection::Right : Core::RideFallDirection::Left;
+        }
+        else
+        {
+            dom = report.rider_pelvis_pitch_rad >= 0.0 ? Core::RideFallDirection::Forward : Core::RideFallDirection::Back;
+        }
+
+        char summary[96];
+        std::snprintf(summary, sizeof(summary), "%.2fs %s (%.0f%% %s)",
+            sim_time_s,
+            BullAI::BullActionName(bull_action),
+            std::min(100.0, peak_frac * 100.0),
+            DirectionLabel(dom));
+
+        DestabilizingMoment candidate{tick, sim_time_s, peak_frac, bull_action, dom, summary};
+
+        bool merged_nearby = false;
+        for (DestabilizingMoment& existing : top_moments_)
+        {
+            if (std::abs(existing.sim_time_s - sim_time_s) < 0.65)
+            {
+                if (peak_frac > existing.instability_fraction)
+                {
+                    existing = candidate;
+                }
+                merged_nearby = true;
+                break;
+            }
+        }
+        if (!merged_nearby)
+        {
+            top_moments_.push_back(candidate);
+        }
+
+        std::sort(top_moments_.begin(), top_moments_.end(), [](const DestabilizingMoment& a, const DestabilizingMoment& b) {
+            return a.instability_fraction > b.instability_fraction;
+        });
+        if (top_moments_.size() > 3)
+        {
+            top_moments_.resize(3);
+        }
+    }
 }
 
 RideStepResult R8RideSimulation::Step(const Core::RideInputCommand& intent)
@@ -74,12 +217,22 @@ RideStepResult R8RideSimulation::Step(const Core::RideInputCommand& intent)
     Core::RideInputCommand input = intent;
     input.simulation_tick = tick;
     input.command_sequence = ++command_sequence_;
+    input.assist_mask |= config_.assistance_level;
     input = input.Clamped();
+    accumulated_assist_mask_ |= input.assist_mask;
+    ruleset_.assistance_level = accumulated_assist_mask_;
     result.input = input;
 
     // 2. BullPolicy -> RiderController -> Dynamics.
-    const BullAI::BullActuatorCommand bull_cmd =
-        bull_policy_.EvaluateTick(tick, sim_time_s, dynamics_.IsBullGrounded(), dynamics_.BullForwardSpeedMps(state_));
+    const BullAI::BullPolicyContext bull_ctx{
+        tick,
+        sim_time_s,
+        dt_s_,
+        dynamics_.IsBullGrounded(),
+        dynamics_.BullForwardSpeedMps(state_),
+        state_.bull.angular_velocity_radps.value.z};
+    const BullAI::BullActuatorCommand bull_cmd = bull_policy_.Step(bull_ctx);
+    result.bull_action = bull_cmd.action;
 
     const Rider::RiderActuatorCommand rider_cmd = rider_controller_.ComputeCommand(
         input,
@@ -88,16 +241,20 @@ RideStepResult R8RideSimulation::Step(const Core::RideInputCommand& intent)
         dynamics_.RiderTwistRad(),
         dynamics_.RiderTwistVelRadps(),
         dynamics_.RiderPitchRad(),
-        dynamics_.RiderPitchVelRadps());
+        dynamics_.RiderPitchVelRadps(),
+        dynamics_.RiderFreeArmRad(),
+        dynamics_.RiderFreeArmVelRadps());
 
     result.report = dynamics_.Step(state_, bull_cmd, rider_cmd, input, dt_s_);
     events_.insert(events_.end(), result.report.emitted_events.begin(), result.report.emitted_events.end());
+
+    AccumulateScoreAndBookmarks(tick, sim_time_s, bull_cmd.action, input, result.report);
 
     if (!horn_emitted_ && clock_.HasReachedQualification())
     {
         horn_emitted_ = true;
         Core::RideEvent horn{};
-        horn.event_id = static_cast<std::uint64_t>(events_.size() + 1);
+        horn.event_id = dynamics_.AllocateEventId();
         horn.time.tick = clock_.QualificationTick();
         horn.type = Core::RideEventType::Horn;
         horn.source = Core::RideEventSource::Rules;
@@ -105,13 +262,18 @@ RideStepResult R8RideSimulation::Step(const Core::RideInputCommand& intent)
         events_.push_back(horn);
     }
 
-    // 3. Authoritative rules.
-    evaluation_ = Rules::R8RulesEvaluator::Evaluate(clock_, events_, ruleset_);
+    // 3. Authoritative rules + approximate scoring.
+    evaluation_ = Rules::R8RulesEvaluator::Evaluate(clock_, events_, ruleset_, score_telemetry_);
     if (evaluation_.completed)
     {
         active_ = false;
         result.completed_this_step = true;
+        bull_policy_.EnterWindDown();
         state_.phase = evaluation_.qualified ? Core::RidePhase::Qualified : Core::RidePhase::Failed;
+        // Order bookmarks chronologically once the ride concludes for clean 1/2/3 scrubbing.
+        std::sort(top_moments_.begin(), top_moments_.end(), [](const DestabilizingMoment& a, const DestabilizingMoment& b) {
+            return a.tick < b.tick;
+        });
     }
     return result;
 }

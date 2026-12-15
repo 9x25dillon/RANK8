@@ -6,6 +6,19 @@
 namespace R8::Core
 {
 
+/**
+ * Explicit declared rider assistance bitflags (design doc §2.3, §5.1, R8-T009).
+ * Assists are never hidden forces: any non-zero mask is recorded on the ride
+ * evaluation and segregates assisted runs from unassisted competitive scores.
+ */
+namespace AssistMask
+{
+inline constexpr std::uint32_t kNone = 0U;
+inline constexpr std::uint32_t kStabilityFocus = 1U << 0;  // Left bumper / Left Shift held
+inline constexpr std::uint32_t kBeginnerSupport = 1U << 1; // Beginner skill preset
+inline constexpr std::uint32_t kOneStickAssist = 1U << 2;  // Accessibility one-stick mode
+} // namespace AssistMask
+
 struct RideInputCommand
 {
     std::uint64_t simulation_tick{};

@@ -4,19 +4,28 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Sim/R8BullBook.h"
 #include "Sim/R8RideSimulation.h"
 #include <vector>
 #include "R8RideSessionComponent.generated.h"
 
+class AR8ArenaDirector;
 class AR8BullActor;
 class AR8RiderCharacter;
 class UR8RulesetData;
 
+UENUM(BlueprintType)
+enum class ER8ExperienceMode : uint8
+{
+	RideLab       UMETA(DisplayName = "Ride Lab"),
+	PracticeChute UMETA(DisplayName = "Practice Chute"),
+	EventNight    UMETA(DisplayName = "Event Night (3-Round)")
+};
+
 /**
- * Owns the fixed-step 120 Hz accumulator and drives the authoritative F0
- * simulation (R8::Sim::R8RideSimulation: BullPolicy -> RiderController ->
- * Dynamics -> Rules), forwarding results to Presentation actors, Telemetry,
- * and Replay subsystems. The same simulation class runs the headless golden tests.
+ * Owns the fixed-step 120 Hz accumulator, runtime JSON profile loading,
+ * Practice Chute / Event Night progression, persistent Bull Book scouting,
+ * declared rider assist settings, and drives R8::Sim::R8RideSimulation.
  */
 UCLASS(ClassGroup = (RANK8), meta = (BlueprintSpawnableComponent))
 class RANK8_API UR8RideSessionComponent : public UActorComponent
@@ -26,6 +35,7 @@ class RANK8_API UR8RideSessionComponent : public UActorComponent
 public:
 	UR8RideSessionComponent();
 
+	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	UFUNCTION(BlueprintCallable, Category = "RANK8|Session")
@@ -34,13 +44,55 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "RANK8|Session")
 	void ResetSession();
 
-	/**
-	 * Play the last ride's recorded frames back onto the bull and rider at real
-	 * speed. Read-only: never touches the simulation, events or score (R8-T010).
-	 * Returns false while a ride is running or when nothing was recorded.
-	 */
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Session")
+	bool SelectBullProfile(const FString& InProfileId);
+
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Session")
+	FString CycleBullProfile(int32 Delta);
+
+	/** Switch between Ride Lab, Practice Chute (3 drills), and Event Night (3-round tournament). */
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Mode")
+	ER8ExperienceMode CycleExperienceMode();
+
+	/** Advance to the next round/lesson when pressing Enter/(A) after a ride in Event Night / Practice Chute. */
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Mode")
+	void PrepareNextModeAttempt();
+
+	UFUNCTION(BlueprintPure, Category = "RANK8|Mode")
+	ER8ExperienceMode GetExperienceMode() const { return ExperienceMode; }
+
+	UFUNCTION(BlueprintPure, Category = "RANK8|Mode")
+	FString GetExperienceBannerText() const;
+
+	UFUNCTION(BlueprintPure, Category = "RANK8|Mode")
+	FString GetActiveBullScoutingText() const;
+
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Session")
+	FString CycleAssistPreset();
+
+	UFUNCTION(BlueprintPure, Category = "RANK8|Session")
+	FString GetAssistPresetLabel() const;
+
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Session")
+	void SetStabilityFocusHeld(bool bHeld) { bStabilityFocusHeld = bHeld; }
+
+	UFUNCTION(BlueprintPure, Category = "RANK8|Session")
+	bool IsStabilityFocusHeld() const { return bStabilityFocusHeld; }
+
 	UFUNCTION(BlueprintCallable, Category = "RANK8|Session")
 	bool StartReplay();
+
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Session")
+	bool ToggleReplay();
+
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Session")
+	float CycleReplaySpeed();
+
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Session")
+	bool ScrubReplayFrames(int32 DeltaFrames);
+
+	UFUNCTION(BlueprintCallable, Category = "RANK8|Session")
+	bool JumpToReplayBookmark(int32 BookmarkIndex);
 
 	UFUNCTION(BlueprintPure, Category = "RANK8|Session")
 	bool IsSessionActive() const { return Simulation.IsActive(); }
@@ -57,16 +109,28 @@ public:
 	UFUNCTION(BlueprintPure, Category = "RANK8|Session")
 	FString GetLastDiagnosis() const;
 
+	UFUNCTION(BlueprintPure, Category = "RANK8|Session")
+	FString GetActiveBullDisplayName() const { return ActiveBullDisplayName; }
+
+	UFUNCTION(BlueprintPure, Category = "RANK8|Session")
+	FName GetLastBullActionName() const { return LastBullActionName; }
+
 	const R8::Core::R8RideClock& GetRideClock() const { return Simulation.Clock(); }
 	const R8::Core::RideState& GetRideState() const { return Simulation.State(); }
+	const R8::Dynamics::DynamicsStepReport& GetLastStepReport() const { return LastStepReport; }
 	const R8::Rules::RideEvaluationResult& GetLastEvaluation() const { return Simulation.Evaluation(); }
 	const std::vector<R8::Core::RideEvent>& GetRecordedEvents() const { return Simulation.Events(); }
+	const std::vector<R8::Sim::DestabilizingMoment>& GetTopMoments() const { return Simulation.TopMoments(); }
+	const R8::Sim::R8BullBook& GetBullBook() const { return BullBook; }
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RANK8|Session")
 	int32 TargetSimulationHz = 120;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RANK8|Session")
 	int32 QualificationDurationSeconds = 8;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RANK8|Session")
+	FString BullProfileId = TEXT("TestBull_01");
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RANK8|Session")
 	TObjectPtr<UR8RulesetData> RulesetData;
@@ -87,11 +151,29 @@ public:
 	bool bAutoExportTelemetryCsv = true;
 
 private:
+	void RefreshProfileMetadata();
+	void ConfigureDrawForCurrentMode();
+	void PulseControllerHaptic(float Intensity, float DurationSeconds);
 	void StepSimulationFixed();
 	void TickReplay(double DeltaSeconds);
 	void ApplyReplayFrame(const struct FR8ReplayFrame& Frame);
+	AR8ArenaDirector* FindArenaDirector() const;
 
 	R8::Sim::R8RideSimulation Simulation;
+	R8::Sim::R8BullBook BullBook;
+	R8::Dynamics::DynamicsStepReport LastStepReport{};
+	ER8ExperienceMode ExperienceMode = ER8ExperienceMode::RideLab;
+	int32 PracticeLessonIndex = 1;
+	bool bLastLessonPassed = false;
+	int32 EventRoundIndex = 1;
+	int32 EventQualifiedCount = 0;
+	double EventAggregatePoints = 0.0;
+	bool bEventRoundRecorded = false;
+	FString ActiveBullDisplayName = TEXT("Iron Chute");
+	FName LastBullActionName = TEXT("CHUTE_HOLD");
+	uint32 BaseAssistPresetMask = 0U;
+	bool bStabilityFocusHeld = false;
 	double StepAccumulatorSeconds = 0.0;
 	double ReplayAccumulatorSeconds = 0.0;
+	double HapticCooldownSeconds = 0.0;
 };

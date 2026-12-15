@@ -110,6 +110,11 @@ void AR8RideGameMode::ResetToChute()
 	LastOfficialTimeSeconds = 0.0;
 	LastDiagnosis.Empty();
 
+	if (ArenaDirector)
+	{
+		ArenaDirector->ResetArena();
+	}
+
 	if (RideSession)
 	{
 		RideSession->ResetSession();

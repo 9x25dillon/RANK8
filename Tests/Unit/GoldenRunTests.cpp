@@ -167,6 +167,7 @@ struct RunRecord
     std::vector<Checkpoint> checkpoints;
     R8::Rules::RideEvaluationResult evaluation;
     std::vector<R8::Core::RideEvent> events;
+    R8::BullAI::BullActionKind final_bull_action{R8::BullAI::BullActionKind::ChuteHold};
     double final_lean_rad{};
     double final_pitch_rad{};
 };
@@ -188,6 +189,7 @@ RunRecord Run(std::uint64_t bull_seed, const std::function<RideInputCommand(cons
         const R8::Sim::RideStepResult step = sim.Step(next_input(sim, sim.Clock().Tick() + 1));
         record.inputs.push_back(step.input);
         record.states.push_back(sim.State());
+        record.final_bull_action = step.bull_action;
 
         const std::uint64_t tick = sim.Clock().Tick();
         if (tick % kCheckpointEvery == 0 || step.completed_this_step)
@@ -467,9 +469,7 @@ void CheckScenarioIntent(const Scenario& scenario, const RunRecord& run)
     }
     else if (name == "nose_dive_over_front")
     {
-        R8::BullAI::R8BullPolicy bull(scenario.bull_seed, R8::BullAI::BullProfileParams{});
-        const bool bull_nose_diving =
-            bull.EvaluateTick(run.evaluation.official_tick, t, true).action == R8::BullAI::BullActionKind::NoseDive;
+        const bool bull_nose_diving = (run.final_bull_action == R8::BullAI::BullActionKind::NoseDive);
         const bool fell_forward = fall == RideFallDirection::Forward;
         if (reason != RideOutcomeReason::RiderGroundContactBeforeHorn || !fell_forward || !bull_nose_diving)
         {

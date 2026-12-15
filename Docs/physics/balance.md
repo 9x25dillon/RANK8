@@ -125,6 +125,26 @@ matters: its own brake was weak (the bull barely moved) and the forward falls
 it caused came from the next phase cutting it off mid-lunge, with dirt drag
 doing the stopping. Ending the action on its own plant fixed that.
 
+## 2026-11-24 F1 coupled upgrade (stateful FSM, 4-hoof contact, μ·N drag, free-arm & roster)
+
+- **Isotropic Coulomb drag (`||F_drag_xy|| <= μ·N`):** `R8Dynamics.cpp` now clamps horizontal dirt drag strictly by `μ · N` rather than `μ · (N + m·g)`, removing over-friction deceleration on flat/grazing contacts and diagonal √2 friction inflation; `nose_dive_surge_share` was calibrated `0.40 -> 0.33` to match the true friction budget.
+- **Stateful Bull Policy FSM (`R8BullPolicy`, design §6.2):** Replaced fixed 1.5 s phase chopping with explicit states (`ChuteHold`, `Release`, `AcquireFooting`, `BuckCycle`, `Kick`, `SpinLeft`, `SpinRight`, `Reverse`, `NoseDive`, `Recovery`, `WindDown`), minimum/maximum dwell windows, and `is_grounded` exit gates so neither jumps nor nose-dive lunges are chopped mid-air.
+- **Four-hoof load distribution & free-arm counterbalance (`R8-016`, `R8-020`):** Root ground reaction force partitions across FL/FR/RL/RR hooves by pitch and roll attitude with per-hoof slip speed; active `torso_extension` free-arm sweeps transfer reaction torque (zero passive damping at rest), while dropping the free arm into the hide for `>= 3` ticks (`25 ms`) triggers `FreeHandContact` disqualification (`R8-T004`/`R8-T005`).
+- **Measured 200-seed sweep (`TestBull_01` / `Iron Chute`, verified 2026-11-24):**
+
+| Rider | Qualify | Mean time | Sideways | Forward | Back |
+|---|---|---|---|---|---|
+| none | 0% | 1.94 s | 77 | 0 | 123 |
+| squeeze_only | 0% | 2.30 s | 84 | 0 | 116 |
+| ace | 100% | 8.00 s | 1 | 0 | 0 |
+| expert | 88% | 7.68 s | 23 | 0 | 0 |
+| expert_no_legs | 78% | 7.28 s | 44 | 0 | 0 |
+| human_200ms | 60% | 6.54 s | 80 | 0 | 0 |
+| slow_350ms | 31% | 5.11 s | 130 | 2 | 6 |
+| forward_200ms | 21% | 4.77 s | 63 | 95 | 0 |
+
+- **Bull roster sweeps:** `rank8_balance_sweep 200 bull=PracticeBull_00` (`Schoolmaster`), `bull=TestBull_01` (`Iron Chute`), `bull=Sidewinder_02` (`Sidewinder`), and `bull=Tombstone_03` (`Tombstone`) can be compared directly from `Data/`.
+
 ## Findings for later work
 
 - **Dirt drag can exceed friction.** The dynamics clamp horizontal drag to

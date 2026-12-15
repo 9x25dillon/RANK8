@@ -14,5 +14,8 @@
   "buck_frequency_hz": 1.65,
   "buck_energy_envelope": 1.1,
   "turn_preference": "left",
-  "recovery_skill": 0.65
+  "recovery_skill": 0.65,
+  "nose_dive_share": 0.20,
+  "nose_dive_max_brake_decel_mps2": 5.5,
+  "nose_dive_surge_share": 0.35
 }

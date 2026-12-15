@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "profile_type": "bull",
+  "identity": "PracticeBull_00",
+  "display_name": "Schoolmaster",
+  "calibration_verified": false,
+  "notes": "Practice Chute bull (R8-034): measured rhythm, zero nose-dives, gentle spin torque, forgiving recovery.",
+  "mass_kg": 690.0,
+  "hoof_friction_profile": "Dirt_Default_v1",
+  "max_buck_force_n": 9800.0,
+  "max_pitch_torque_nm": 1750.0,
+  "max_roll_torque_nm": 1150.0,
+  "max_yaw_torque_nm": 1200.0,
+  "buck_frequency_hz": 1.20,
+  "buck_energy_envelope": 0.75,
+  "turn_preference": "balanced",
+  "recovery_skill": 0.85,
+  "nose_dive_share": 0.0,
+  "nose_dive_max_brake_decel_mps2": 4.5,
+  "nose_dive_surge_share": 0.25
+}
