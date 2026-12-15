@@ -364,50 +364,74 @@ bool R8EventNight::AdvanceRound()
     return true;
 }
 
-R8EventNight::LeadTarget R8EventNight::PlayerLeadTarget() const
+R8EventNight::LeadTarget R8EventNight::PlayerPlaceTarget(std::size_t place) const
 {
     LeadTarget target{};
-    if (!started_ || finished_ || !PlayerRidesCurrentRound() || round_resolved_)
+    if (!started_ || finished_ || !PlayerRidesCurrentRound() || round_resolved_ || place == 0)
     {
         return target;
     }
+    // A qualified ride this round gives the player one more counted ride. Anyone with more
+    // counted rides already finishes ahead; anyone level on rides is passed on points
+    // (equal points go to the other rider: assume their best ride is better).
     const EventEntrant& you = entrants_[PlayerIndex()];
     const int rides_after = you.QualifiedRides() + 1;
     const double aggregate = you.Aggregate();
-    double needed = 0.0;
-    bool level_rival = false;
-    target.can_lead = true;
-    for (std::size_t e = 1; e < entrants_.size(); ++e)
+    std::size_t ahead_regardless = 0;
+    std::size_t first_ahead = PlayerIndex();
+    std::vector<std::size_t> level;
+    for (const std::size_t e : Standings())
     {
-        const EventEntrant& other = entrants_[e];
-        if (other.QualifiedRides() > rides_after)
+        if (e == PlayerIndex())
         {
-            target.can_lead = false;
-            target.leader = e;
+            continue;
         }
-        else if (other.QualifiedRides() == rides_after)
+        if (entrants_[e].QualifiedRides() > rides_after)
         {
-            // Level on rides: points decide; equal points go to the other rider's best ride (assume theirs).
-            const double gap = other.Aggregate() - aggregate + 0.5;
-            if (!level_rival || gap > needed)
+            if (ahead_regardless++ == 0)
             {
-                needed = gap;
-                target.leader = e;
+                first_ahead = e;
             }
-            level_rival = true;
+        }
+        else if (entrants_[e].QualifiedRides() == rides_after)
+        {
+            level.push_back(e); // Standings order: highest aggregate first
         }
     }
-    if (!target.can_lead)
+    if (ahead_regardless >= place)
     {
+        target.leader = first_ahead;
         return target;
     }
-    target.any_ride_leads = !level_rival;
-    target.points_needed = level_rival ? needed : 0.0;
-    if (!level_rival)
+    const std::size_t may_stay_ahead = place - 1 - ahead_regardless;
+    if (level.size() <= may_stay_ahead)
     {
-        target.leader = Standings().front() == PlayerIndex() && entrants_.size() > 1 ? Standings()[1] : Standings().front();
+        target.can_lead = true;
+        target.any_ride_leads = true;
+        const std::vector<std::size_t> standings = Standings();
+        target.leader = standings.front() == PlayerIndex() && standings.size() > 1 ? standings[1] : standings.front();
+        return target;
     }
+    target.leader = level[may_stay_ahead];
+    target.points_needed = entrants_[target.leader].Aggregate() - aggregate + 0.5;
+    target.can_lead = target.points_needed <= kMaxRideTotal;
     return target;
+}
+
+R8EventNight::LeadTarget R8EventNight::PlayerLeadTarget() const
+{
+    return PlayerPlaceTarget(1);
+}
+
+bool R8EventNight::IsCutRound() const
+{
+    return started_ && !finished_ && !rounds_[round_].short_go && round_ + 1 < rounds_.size() &&
+        rounds_[round_ + 1].short_go;
+}
+
+R8EventNight::LeadTarget R8EventNight::PlayerCutTarget() const
+{
+    return IsCutRound() ? PlayerPlaceTarget(config_.short_go_size) : LeadTarget{};
 }
 
 void R8EventNight::SelectShortGoField()

@@ -336,6 +336,84 @@ void TestLeadTarget(const std::vector<EventBullEntry>& bulls)
     Expect(target.leader == 1, "the player chases the rival who rides, not the one who never does");
 }
 
+/** Entrants a hypothetical player ride of `points` (qualified) would leave ahead, ties going to them. */
+std::size_t RidersAheadWith(const R8EventNight& event, double points)
+{
+    const auto& entrants = event.Entrants();
+    const int rides = entrants[0].QualifiedRides() + 1;
+    const double aggregate = entrants[0].Aggregate() + points;
+    std::size_t ahead = 0;
+    for (std::size_t e = 1; e < entrants.size(); ++e)
+    {
+        const int r = entrants[e].QualifiedRides();
+        ahead += (r > rides || (r == rides && entrants[e].Aggregate() >= aggregate)) ? 1U : 0U;
+    }
+    return ahead;
+}
+
+void TestCutTarget(const std::vector<EventBullEntry>& bulls)
+{
+    // Three riders who can ride, two who never do; a 2-rider short go after round 2.
+    // The cut target is checked against a brute-force count of who would stay ahead.
+    const R8::Sim::RivalProfile sharp{"Sharp", "", 4.0, 1.0, 1.0F, 0, 0.0F, 0.0, 0};
+    const R8::Sim::RivalProfile steady{"Steady", "", 3.0, 0.7, 1.0F, 6, 0.0F, 0.0, 0};
+    const R8::Sim::RivalProfile shaky{"Shaky", "", 2.0, 0.3, 1.0F, 20, 0.0F, 0.0, 0};
+    const R8::Sim::RivalProfile passive{"Passive", "", 0.0, 0.0, 0.0F, 0, 0.0F, 0.0, 0};
+    std::size_t iron = 0;
+    for (std::size_t i = 0; i < bulls.size(); ++i)
+    {
+        iron = bulls[i].id == "TestBull_01" ? i : iron;
+    }
+    int exact = 0;
+    int any = 0;
+    int out = 0;
+    for (std::uint64_t seed = 1; seed <= 24; ++seed)
+    {
+        for (const double first : {-1.0, 62.0, 80.0})
+        {
+            R8EventNight event;
+            std::string error;
+            if (!event.Begin({seed, 2}, bulls,
+                    {{"R1", {iron}, false}, {"R2", {iron}, false}, {"SG", {iron}, true}},
+                    {sharp, steady, shaky, passive, passive}, "You", error))
+            {
+                ++failures;
+                return;
+            }
+            Expect(!event.IsCutRound() && !event.PlayerCutTarget().can_lead, "round 1 is not the cut round");
+            event.RecordPlayerRide(first < 0.0 ? FakeRide(false, 0.0) : FakeRide(true, first), false);
+            event.AdvanceRound();
+            Expect(event.IsCutRound(), "the round before the short go is the cut round");
+            const auto cut = event.PlayerCutTarget();
+            if (!cut.can_lead)
+            {
+                ++out;
+                Expect(RidersAheadWith(event, R8EventNight::kMaxRideTotal) >= 2, "out of reach means even 100 misses");
+            }
+            else if (cut.any_ride_leads)
+            {
+                ++any;
+                Expect(RidersAheadWith(event, 0.0) < 2, "any ride makes it: a zero-point ride is inside the cut");
+            }
+            else
+            {
+                ++exact;
+                Expect(RidersAheadWith(event, cut.points_needed) < 2, "the target is enough");
+                Expect(RidersAheadWith(event, cut.points_needed - 0.5) >= 2, "half a point less is not");
+                Expect(cut.leader != 0 && event.Entrants()[cut.leader].QualifiedRides() == event.Entrants()[0].QualifiedRides() + 1,
+                    "the rider to pass is level on rides");
+            }
+            const auto lead = event.PlayerLeadTarget();
+            if (lead.can_lead && !lead.any_ride_leads && cut.can_lead && !cut.any_ride_leads)
+            {
+                Expect(lead.points_needed >= cut.points_needed, "leading never needs less than making the cut");
+            }
+        }
+    }
+    Expect(exact > 0 && any > 0, "the sweep covers both a points target and an any-ride cut");
+    std::cout << "cut target cases: points " << exact << ", any ride " << any << ", out of reach " << out << "\n";
+}
+
 void TestShortGoField(const std::vector<EventBullEntry>& bulls)
 {
     // Player buck-offs every long round: they must miss a 4-rider short go
@@ -535,6 +613,7 @@ int main(int argc, char** argv)
     TestTieBreakOnSecondsRidden(bulls);
     TestRidingOrder(bulls);
     TestLeadTarget(bulls);
+    TestCutTarget(bulls);
     TestShortGoField(bulls);
     TestAssistedRidesAreExhibition(bulls);
     TestRecordingTwiceIsIgnored(bulls);

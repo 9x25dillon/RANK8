@@ -149,6 +149,18 @@ public:
     };
     [[nodiscard]] LeadTarget PlayerLeadTarget() const;
 
+    /** The last long round: the standings after it pick the short-go field. */
+    [[nodiscard]] bool IsCutRound() const;
+    /**
+     * In the cut round, what the player's ride needs to sit inside the short-go places on
+     * the results posted so far (riders still to come can push the cut up). `leader` is
+     * the rider to pass. Empty (can_lead false) outside the cut round.
+     */
+    [[nodiscard]] LeadTarget PlayerCutTarget() const;
+
+    /** Highest possible ride total (bull 50 + rider 50); a target above it cannot be reached. */
+    static constexpr double kMaxRideTotal = 100.0;
+
     /** Entrant indices, best first. */
     [[nodiscard]] std::vector<std::size_t> Standings() const;
 
@@ -175,6 +187,7 @@ public:
         std::uint64_t form_seed);
 
 private:
+    [[nodiscard]] LeadTarget PlayerPlaceTarget(std::size_t place) const;
     void StartRound();
     void RideRival(std::size_t entrant);
     void RideRivalsUntilPlayerOrEnd();

@@ -529,8 +529,22 @@ void AR8RideHUD::DrawLiveJudgeFeed(const AR8RideGameMode& RideGM, const UR8RideS
 		}
 		else
 		{
-			Goal = FString::Printf(TEXT("TO LEAD %.1f   •   ON PACE %.1f"), Target.points_needed, Pace);
+			Goal = FString::Printf(TEXT("TO LEAD %.1f"), Target.points_needed);
 			GoalCol = Pace >= Target.points_needed ? kOk : kWarn;
+		}
+		// The cut round: the short-go line matters more than the lead when the lead is out of reach.
+		const R8::Sim::R8EventNight::LeadTarget Cut = Session.GetEventNight().PlayerCutTarget();
+		const bool bPointsGoal = Live.is_unassisted_competitive && Target.can_lead && !Target.any_ride_leads;
+		if (Live.is_unassisted_competitive && Cut.can_lead && !Cut.any_ride_leads &&
+			(!bPointsGoal || Pace < Target.points_needed))
+		{
+			const FString CutText = FString::Printf(TEXT("SHORT GO %.1f"), Cut.points_needed);
+			Goal = bPointsGoal ? Goal + TEXT("   •   ") + CutText : CutText;
+			GoalCol = Pace >= Cut.points_needed ? (bPointsGoal ? kWarn : kOk) : kBad;
+		}
+		if (Live.is_unassisted_competitive && (bPointsGoal || (Cut.can_lead && !Cut.any_ride_leads)))
+		{
+			Goal += FString::Printf(TEXT("   •   ON PACE %.1f"), Pace);
 		}
 		UFont* MedFont2 = GEngine->GetMediumFont();
 		float GW = 0.0f, GH = 0.0f;
@@ -667,7 +681,7 @@ void AR8RideHUD::DrawEventNightBoard(const AR8RideGameMode& RideGM, const UR8Rid
 
 	const bool bPreRide = !bShowRound && Event.PlayerRidesCurrentRound();
 	const float Rows = static_cast<float>(RoundOrder.size() + Order.size()) + 5.5f +
-		(bPreRide ? static_cast<float>(Event.RidingOrder().size()) + 3.6f : 0.0f);
+		(bPreRide ? static_cast<float>(Event.RidingOrder().size()) + 3.6f + (Event.IsCutRound() ? 1.0f : 0.0f) : 0.0f);
 	const float CardH = Rows * RowH + Pad * 2.0f + 8.0f * UiScale;
 	DrawRect(FLinearColor(0.01f, 0.015f, 0.025f, 0.88f), X, TopY, CardW, CardH);
 
@@ -761,6 +775,29 @@ void AR8RideHUD::DrawEventNightBoard(const AR8RideGameMode& RideGM, const UR8Rid
 			Goal = FString::Printf(TEXT("TO LEAD: %.1f  (passing %s)"), Target.points_needed, *Chasing);
 		}
 		DrawText(Goal, kWarn, X + Pad, Y, SmallFont, 1.08f * UiScale);
+		if (Event.IsCutRound() && !Session.IsDeclaringAssist())
+		{
+			Y += RowH;
+			const R8::Sim::R8EventNight::LeadTarget Cut = Event.PlayerCutTarget();
+			FString CutLine;
+			FLinearColor CutCol = kCyan;
+			if (!Cut.can_lead)
+			{
+				CutLine = TEXT("SHORT GO: out of reach on one ride");
+				CutCol = kBad;
+			}
+			else if (Cut.any_ride_leads)
+			{
+				CutLine = TEXT("SHORT GO: any qualified ride puts you in (so far)");
+				CutCol = kOk;
+			}
+			else
+			{
+				CutLine = FString::Printf(TEXT("SHORT GO: %.1f to pass %s (so far)"), Cut.points_needed,
+					UTF8_TO_TCHAR(Entrants[Cut.leader].name.c_str()));
+			}
+			DrawText(CutLine, CutCol, X + Pad, Y, SmallFont, 1.08f * UiScale);
+		}
 		Y += RowH * 1.4f;
 	}
 
