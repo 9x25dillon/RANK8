@@ -239,6 +239,7 @@ void UR8RideSessionComponent::ConfigureDrawForCurrentMode()
 
 void UR8RideSessionComponent::StartNewEventNight()
 {
+	bEventRevealing = false; // a reveal from the last event must not hide the new event's posted rides
 	const std::filesystem::path DataRoot = GetDataRootPath();
 	std::vector<R8::Sim::EventBullEntry> Bulls;
 	for (const std::string& Id : R8::Sim::R8ProfileLoader::ListBullProfileIds(DataRoot))
