@@ -123,3 +123,18 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
 endif()
 
 add_test(NAME rank8_scoring COMMAND rank8_scoring_tests)
+
+# Physics sanity suite (design doc 16.2): finiteness, bounds, monotonicity, symmetry, contact, grip loss.
+add_executable(rank8_physics_sanity_tests
+    PhysicsSanityTests.cpp
+    ${R8_SIM_SOURCES})
+target_include_directories(rank8_physics_sanity_tests PRIVATE ../../Source/RANK8)
+target_compile_features(rank8_physics_sanity_tests PRIVATE cxx_std_20)
+target_compile_definitions(rank8_physics_sanity_tests PRIVATE
+    R8_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../Data")
+set_target_properties(rank8_physics_sanity_tests PROPERTIES CXX_EXTENSIONS OFF)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(rank8_physics_sanity_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_test(NAME rank8_physics_sanity COMMAND rank8_physics_sanity_tests)
