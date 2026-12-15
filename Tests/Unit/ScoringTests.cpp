@@ -124,6 +124,39 @@ void TestSpurringOnTheBeatPays()
     Expect(spur.max_total >= 90.0, "a great spurring ride on Tombstone can reach 90+");
 }
 
+void TestSpurringIsRisky()
+{
+    // Spurring opens the seat: it costs rides, and mid-cycle strokes cost far more.
+    const auto tomb = Load("Tombstone_03");
+    const Summary still = Ride(kAce, tomb, 100);
+    const Summary spur = Ride(kAceSpur, tomb, 100);
+    const Summary wild = Ride(kAceWildSpur, tomb, 100);
+    Expect(spur.qualified <= still.qualified - 5, "accurate spurring on Tombstone costs at least 5% of qualified rides (" +
+        std::to_string(still.qualified) + " -> " + std::to_string(spur.qualified) + ")");
+    Expect(wild.qualified <= spur.qualified - 5, "scattered spurring costs at least 5% more than accurate spurring (" +
+        std::to_string(spur.qualified) + " -> " + std::to_string(wild.qualified) + ")");
+    Expect(spur.qualified >= still.qualified / 2, "accurate spurring stays a gamble, not suicide");
+}
+
+void TestOffBeatThrowIsExplained()
+{
+    // A rider who spurs only mid-cycle and is thrown is told why.
+    auto base = Load("Sidewinder_02");
+    int explained = 0;
+    int thrown_after_spur = 0;
+    for (std::uint64_t seed = 1; seed <= 30; ++seed)
+    {
+        const auto e = R8EventNight::RideScriptedEvaluation(kAceWildSpur, base, seed, seed * 13U);
+        if (!e.qualified && e.breakdown.last_spur_s >= 0.0 && e.official_time_s - e.breakdown.last_spur_s <= 0.5)
+        {
+            ++thrown_after_spur;
+            explained += R8::Rules::R8RulesEvaluator::CoachingTip(e).find(" spur") != std::string::npos ? 1 : 0;
+        }
+    }
+    Expect(thrown_after_spur > 0, "scattered spurring on Sidewinder gets a rider thrown right after a stroke");
+    Expect(explained == thrown_after_spur, "every throw right after a stroke is explained as such");
+}
+
 void TestCardAndCapDirectly()
 {
     // Evaluator only: identical rides except for spurs.
@@ -242,6 +275,8 @@ int main()
     TestSkillShowsInTheMarks();
     TestBullsAreDistinct();
     TestSpurringOnTheBeatPays();
+    TestSpurringIsRisky();
+    TestOffBeatThrowIsExplained();
     TestCardAndCapDirectly();
     TestMomentFeed();
     if (failures != 0)

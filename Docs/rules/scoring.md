@@ -62,11 +62,49 @@ look as good as the bull lets him. The card flags a capped ride.
   - coverage = on-beat strokes ÷ (half the landings), capped at 1 (so spurring
     every other landing earns full coverage);
   - accuracy = on-beat strokes ÷ all strokes (off-beat strokes dilute it).
-- **The risk is physical, not scripted:** releasing the squeeze drops seat
-  damping, the same physics as always. Measured cost is small (0–4% qualify
-  rate), so spurring is mostly reward today. That is a tuning question left open.
-
 Rhythm is worth up to 0.25 × 18 = **4.5 rider points**.
+
+### The price of a spur (physics, `RiderControlParams::spur_*`)
+
+A stroke swings the heels off the bull's sides and drives them back, so for
+0.22 s the seat is open:
+
+1. **No squeeze damping:** the legs are swinging, not clamping, whatever the trigger says.
+2. **Heel drive:** for 0.10 s the torso is pushed further the way it is already
+   pitching (35 N·m × severity). The core is unbraced.
+3. **Spin throw:** the bull's yaw throws the open-seated rider outward (16 N·m per
+   rad/s × severity), in the same sense as the dynamics' own yaw disturbance.
+
+**Severity is 1× on the beat** and **3× mid-cycle**. "On the beat" is the scoring
+window around a landing: within 0.15 s after the last one, or within 0.10 s of
+the next one, predicted from the bull's measured landing period. Mid-cycle the
+bull is launching and kicking. A mid-cycle stroke shows **OPEN SEAT!** in the
+live feed. If a rider is thrown within 0.5 s of a stroke, the coaching tip names
+the stroke as the cause.
+
+v1 of this mechanic had no price beyond a ~50 ms damping dip: spurring cost
+0–4% of rides. Two tuning dead ends:
+- adding the spin throw with the opposite sign to the dynamics' yaw disturbance
+  made spurring *stabilizing* (a 200 ms human went from 34% to 54% qualify on
+  Sidewinder);
+- a hoof-height "safe phase" never triggered, because front hooves stay within
+  2 cm of the dirt 99% of the time even when their contact flags flip.
+
+Measured (200 seeds, qualify rate / mean qualified total):
+
+| Bull | Rider | No spurs | Accurate spurs, every landing | Sloppy spurs (±0.3 s) |
+|---|---|---|---|---|
+| Iron Chute | ace | 100% / 81.7 | 95% / 82.9 | 90% / 81.9 |
+| Iron Chute | human 200 ms | 60% / 78.0 | 38% / 79.1 | — |
+| Tombstone | ace | 92% / 83.8 | 81% / 85.1 | 68% / 83.7 |
+| Tombstone | human 200 ms | 34% / 78.3 | 19% / 77.7 | — |
+
+Spurring is a gamble that pays only with good balance *and* good timing. A
+200 ms human loses rides and gains nothing on Tombstone. Event Night ranks by
+qualified rides first, so spurring is a choice: grinders protect their ride count,
+gunslingers chase points. The default field now has a two-way title race
+between Colt Varner (grinder) and Rafael Ibarra (gunslinger, best hands in the
+field), each winning ~48% of events.
 
 ## Results (scripted riders, 100 seeds each)
 

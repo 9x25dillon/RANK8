@@ -39,6 +39,8 @@ int main(int argc, char** argv)
         {"ace_spur_every", "", 4.0, 1.0, 1.0F, 0, 0.0F, 0.0, 0, 1, 0.03},
         {"expert_spur_2nd", "", 2.0, 0.3, 1.0F, 0, 0.0F, 0.0, 0, 2, 0.05},
         {"human_spur_every", "", 2.0, 0.3, 1.0F, 24, 0.0F, 0.0, 0, 1, 0.08},
+        {"ace_spur_sloppy", "", 4.0, 1.0, 1.0F, 0, 0.0F, 0.0, 0, 1, 0.30},
+        {"human_spur_2nd", "", 2.0, 0.3, 1.0F, 24, 0.0F, 0.0, 0, 2, 0.08},
     };
     for (const RivalProfile& r : R8::Sim::DefaultRivalField())
     {

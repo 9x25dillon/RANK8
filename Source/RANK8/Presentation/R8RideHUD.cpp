@@ -430,7 +430,8 @@ FLinearColor MomentColor(R8::Sim::RideMomentKind Kind)
 	{
 	case RideMomentKind::SpurOnBeat: return kOk;
 	case RideMomentKind::SpurOffBeat: return kWarn;
-	case RideMomentKind::Edge: return kBad;
+	case RideMomentKind::Edge:
+	case RideMomentKind::OpenSeat: return kBad;
 	case RideMomentKind::Save: return kOk;
 	case RideMomentKind::Horn: return kOk;
 	case RideMomentKind::BigKick:

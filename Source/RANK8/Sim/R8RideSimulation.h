@@ -49,6 +49,7 @@ enum class RideMomentKind : std::uint8_t
     HighLift,
     DirectionChange,
     BullMove,
+    OpenSeat,
     SpurOnBeat,
     SpurOffBeat,
     Edge,
@@ -143,6 +144,13 @@ private:
     std::uint32_t leg_low_ticks_{};
     float prev_leg_{};
     bool save_armed_{};
+    // Spur exposure (see RiderControlParams): one stroke detector shared by physics and scoring.
+    bool DetectSpurStroke(float leg, bool bucking);
+    bool stroke_this_tick_{};
+    double spur_exposure_left_s_{};
+    double spur_exposure_elapsed_s_{};
+    double spur_severity_{1.0};
+    double beat_period_s_{0.65};       // running estimate of the landing period (the bull's rhythm)
     BullAI::BullActionKind prev_bull_action_{BullAI::BullActionKind::ChuteHold};
     std::uint32_t accumulated_assist_mask_{};
     std::uint32_t command_sequence_{};

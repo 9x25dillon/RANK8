@@ -62,6 +62,8 @@ struct RideScoreTelemetry
     std::uint32_t spurs_total{};          // leg release-and-drive strokes after the gate
     std::uint32_t spurs_on_time{};        // strokes within the landing window
     std::uint32_t saves{};                // recoveries from the edge back to centre
+    double last_spur_s{-1.0};             // sim time of the latest stroke (-1: none)
+    bool last_spur_off_beat{};            // that stroke came mid-cycle (open seat on a launching bull)
 };
 
 /** Scoring constants shared by the simulation (telemetry) and the evaluator. */
@@ -104,6 +106,8 @@ struct ScoreBreakdown
     std::uint32_t saves{};
     double projected_rider_points{};   // what the rider mark would be if the ride ended qualified now
     bool rider_capped_by_bull{};
+    double last_spur_s{-1.0};
+    bool last_spur_off_beat{};
 };
 
 struct RideEvaluationResult

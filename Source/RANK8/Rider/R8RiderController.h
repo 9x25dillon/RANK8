@@ -37,6 +37,18 @@ struct RiderControlParams
     double max_grip_capacity_n{1150.0};
     // Squeeze helps (+13 pts expert qualify rate) but cannot win a ride alone.
     double leg_squeeze_damping_bonus{15.0};
+    // Spur exposure (scoring v2 rhythm has a physical price). A spur stroke swings the heels
+    // off the bull's sides and drives them back: for `spur_exposure_s` the seat is open (no
+    // squeeze damping), the heel drive pushes the torso further the way it is already pitching
+    // for `spur_drive_s`, and the bull's spin throws the open-seated rider outward. A stroke
+    // on the beat (the scoring window around a front-end landing, from the bull's measured
+    // rhythm) costs 1x; mid-cycle, while the bull launches and kicks, `spur_offbeat_severity` x.
+    // Tuned 2026-12-14 with rank8_score_study, see Docs/rules/scoring.md.
+    double spur_exposure_s{0.22};
+    double spur_drive_s{0.10};
+    double spur_drive_pitch_nm{35.0};
+    double spur_spin_coupling_nm_per_radps{16.0};
+    double spur_offbeat_severity{3.0};
 };
 
 struct RiderActuatorCommand

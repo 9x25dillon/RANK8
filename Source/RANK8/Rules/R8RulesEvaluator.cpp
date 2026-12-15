@@ -128,6 +128,8 @@ namespace
     card.spurs_total = t.spurs_total;
     card.front_touchdowns = t.front_touchdowns;
     card.saves = t.saves;
+    card.last_spur_s = t.last_spur_s;
+    card.last_spur_off_beat = t.last_spur_off_beat;
 
     return RoundHalfPoint(30.0 + 18.0 * weighted, 0.0, 50.0);
 }
@@ -252,6 +254,15 @@ std::string R8RulesEvaluator::CoachingTip(const RideEvaluationResult& r)
             return "Keep the free arm up and away: touching the bull or yourself with it disqualifies the ride.";
         default:
             break;
+        }
+        // Thrown right after a spur stroke: name the cause.
+        if (c.last_spur_s >= 0.0 && r.official_time_s - c.last_spur_s <= 0.5)
+        {
+            std::snprintf(buffer, sizeof(buffer), c.last_spur_off_beat
+                    ? "Thrown %.2f s after spurring mid-cycle: the seat opens while you spur, so only spur as the front feet land."
+                    : "Thrown %.2f s after a spur: even on the beat the seat opens for a moment; spur less when you're already off-centre.",
+                r.official_time_s - c.last_spur_s);
+            return buffer;
         }
         if (c.edge_fraction >= 0.10)
         {

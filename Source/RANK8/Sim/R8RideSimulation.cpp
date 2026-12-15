@@ -102,6 +102,31 @@ void R8RideSimulation::ResetFeedState()
     leg_low_ticks_ = 0;
     prev_leg_ = 0.0F;
     save_armed_ = false;
+    stroke_this_tick_ = false;
+    spur_exposure_left_s_ = 0.0;
+    spur_exposure_elapsed_s_ = 0.0;
+    spur_severity_ = 1.0;
+    beat_period_s_ = 0.65;
+}
+
+bool R8RideSimulation::DetectSpurStroke(float leg, bool bucking)
+{
+    // A stroke: legs released (below 0.3) for at least 2 ticks, then driven back above 0.6.
+    bool stroke = false;
+    if (leg < 0.3F)
+    {
+        ++leg_low_ticks_;
+    }
+    else if (leg >= 0.6F && prev_leg_ < 0.6F && leg_low_ticks_ >= 2 && bucking)
+    {
+        stroke = true;
+    }
+    if (leg >= 0.6F)
+    {
+        leg_low_ticks_ = 0;
+    }
+    prev_leg_ = leg;
+    return stroke;
 }
 
 void R8RideSimulation::PushMoment(
@@ -225,6 +250,10 @@ void R8RideSimulation::AccumulateScoreAndBookmarks(
         if (bucking && front_airborne_ticks_ >= 3)
         {
             ++score_telemetry_.front_touchdowns;
+            if (last_touchdown_s_ >= 0.0)
+            {
+                beat_period_s_ = 0.5 * beat_period_s_ + 0.5 * std::clamp(sim_time_s - last_touchdown_s_, 0.35, 1.2);
+            }
             last_touchdown_s_ = sim_time_s;
             // Strokes thrown just before this landing were on the beat.
             for (double spur_s : pending_spur_s_)
@@ -257,13 +286,8 @@ void R8RideSimulation::AccumulateScoreAndBookmarks(
         }
     }
 
-    // A spur stroke: legs released (below 0.3) for at least 2 ticks, then driven back above 0.6.
-    const float leg = input.leg_squeeze;
-    if (leg < 0.3F)
-    {
-        ++leg_low_ticks_;
-    }
-    else if (leg >= 0.6F && prev_leg_ < 0.6F && leg_low_ticks_ >= 2 && bucking)
+    // A spur stroke (detected before the physics step, see Step).
+    if (stroke_this_tick_)
     {
         ++score_telemetry_.spurs_total;
         if (last_touchdown_s_ >= 0.0 && sim_time_s - last_touchdown_s_ <= Rules::ScoringV2::kSpurLagWindowS)
@@ -276,11 +300,6 @@ void R8RideSimulation::AccumulateScoreAndBookmarks(
             pending_spur_s_.push_back(sim_time_s);
         }
     }
-    if (leg >= 0.3F)
-    {
-        leg_low_ticks_ = leg >= 0.6F ? 0 : leg_low_ticks_;
-    }
-    prev_leg_ = leg;
 
     // Bull beats for the live feed.
     // Callouts fire when the bull comes within 10% of its biggest effort so far this ride
@@ -391,7 +410,35 @@ RideStepResult R8RideSimulation::Step(const Core::RideInputCommand& intent)
     const BullAI::BullActuatorCommand bull_cmd = bull_policy_.Step(bull_ctx);
     result.bull_action = bull_cmd.action;
 
-    const Rider::RiderActuatorCommand rider_cmd = rider_controller_.ComputeCommand(
+    // Spur stroke and its physical price (open seat, heel-drive pitch, spin throw).
+    const bool bucking_now = bull_cmd.action != BullAI::BullActionKind::ChuteHold &&
+        bull_cmd.action != BullAI::BullActionKind::WindDown;
+    stroke_this_tick_ = DetectSpurStroke(input.leg_squeeze, bucking_now);
+    const Rider::RiderControlParams& rider_params = rider_controller_.Params();
+    if (stroke_this_tick_)
+    {
+        // Safe phase = the scoring window around a landing: just after the last one, or just
+        // before the next one expected from the bull's rhythm. Mid-cycle the bull is launching
+        // and kicking, and an open seat there is what gets riders thrown.
+        bool in_beat = false;
+        if (last_touchdown_s_ >= 0.0)
+        {
+            const double since = sim_time_s - last_touchdown_s_;
+            in_beat = since <= Rules::ScoringV2::kSpurLagWindowS ||
+                std::abs(beat_period_s_ - since) <= Rules::ScoringV2::kSpurLeadWindowS;
+        }
+        spur_severity_ = in_beat ? 1.0 : rider_params.spur_offbeat_severity;
+        score_telemetry_.last_spur_s = sim_time_s;
+        score_telemetry_.last_spur_off_beat = !in_beat;
+        if (!in_beat)
+        {
+            PushMoment(tick, sim_time_s, RideMomentKind::OpenSeat, spur_severity_, "OPEN SEAT!");
+        }
+        spur_exposure_left_s_ = rider_params.spur_exposure_s;
+        spur_exposure_elapsed_s_ = 0.0;
+    }
+
+    Rider::RiderActuatorCommand rider_cmd = rider_controller_.ComputeCommand(
         input,
         dynamics_.RiderLeanRad(),
         dynamics_.RiderLeanVelRadps(),
@@ -401,6 +448,26 @@ RideStepResult R8RideSimulation::Step(const Core::RideInputCommand& intent)
         dynamics_.RiderPitchVelRadps(),
         dynamics_.RiderFreeArmRad(),
         dynamics_.RiderFreeArmVelRadps());
+
+    if (spur_exposure_left_s_ > 0.0)
+    {
+        // Open seat: the legs are swinging, not clamping, whatever the trigger says.
+        rider_cmd.extra_seat_damping_nm_s_per_rad = std::max(0.0,
+            rider_cmd.extra_seat_damping_nm_s_per_rad -
+                static_cast<double>(input.leg_squeeze) * rider_params.leg_squeeze_damping_bonus);
+        // The heel drive unbraces the core: the torso keeps going the way it is already pitching.
+        if (spur_exposure_elapsed_s_ < rider_params.spur_drive_s)
+        {
+            const double pitch_dir = dynamics_.RiderPitchRad() + 0.1 * dynamics_.RiderPitchVelRadps() >= 0.0 ? 1.0 : -1.0;
+            rider_cmd.pitch_torque_nm += pitch_dir * rider_params.spur_drive_pitch_nm * spur_severity_;
+        }
+        // The bull's spin throws an open-seated rider outward: same sense as the dynamics'
+        // own yaw disturbance on lean (-m*h*1.15*yaw_rate, R8Dynamics.cpp), amplified.
+        rider_cmd.lean_torque_nm -= rider_params.spur_spin_coupling_nm_per_radps *
+            state_.bull.angular_velocity_radps.value.z * spur_severity_;
+        spur_exposure_elapsed_s_ += dt_s_;
+        spur_exposure_left_s_ -= dt_s_;
+    }
 
     result.report = dynamics_.Step(state_, bull_cmd, rider_cmd, input, dt_s_);
     events_.insert(events_.end(), result.report.emitted_events.begin(), result.report.emitted_events.end());
