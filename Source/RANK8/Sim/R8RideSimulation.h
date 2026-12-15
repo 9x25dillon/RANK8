@@ -42,6 +42,30 @@ struct DestabilizingMoment
     std::string summary{};
 };
 
+/** Live judge feed: notable beats of a ride, in order, for the HUD ticker and replays. */
+enum class RideMomentKind : std::uint8_t
+{
+    BigKick,
+    HighLift,
+    DirectionChange,
+    BullMove,
+    OpenSeat,
+    SpurOnBeat,
+    SpurOffBeat,
+    Edge,
+    Save,
+    Horn
+};
+
+struct RideMoment
+{
+    std::uint64_t tick{};
+    double sim_time_s{};
+    RideMomentKind kind{RideMomentKind::BigKick};
+    double magnitude{};
+    std::string text{};
+};
+
 struct RideStepResult
 {
     // The clamped command the step actually used, stamped with its tick and sequence.
@@ -81,6 +105,9 @@ public:
     [[nodiscard]] const Rules::RideScoreTelemetry& ScoreTelemetry() const { return score_telemetry_; }
     [[nodiscard]] const std::vector<Core::RideEvent>& Events() const { return events_; }
     [[nodiscard]] const std::vector<DestabilizingMoment>& TopMoments() const { return top_moments_; }
+    [[nodiscard]] const std::vector<RideMoment>& Moments() const { return moments_; }
+    /** Sim time of the bull's last front-end landing (-1 before the first): the spur beat. */
+    [[nodiscard]] double LastFrontTouchdownS() const { return last_touchdown_s_; }
     [[nodiscard]] const Dynamics::R8DynamicsWorld& Dynamics() const { return dynamics_; }
     [[nodiscard]] const BullAI::R8BullPolicy& BullPolicy() const { return bull_policy_; }
 
@@ -103,6 +130,27 @@ private:
     Rules::RideEvaluationResult evaluation_{};
     std::vector<Core::RideEvent> events_{};
     std::vector<DestabilizingMoment> top_moments_{};
+
+    // Scoring v2 / live feed state.
+    void ResetFeedState();
+    void PushMoment(std::uint64_t tick, double sim_time_s, RideMomentKind kind, double magnitude, const char* text);
+    std::vector<RideMoment> moments_{};
+    std::vector<double> pending_spur_s_{};
+    double last_touchdown_s_{-1.0};
+    double last_kick_moment_s_{-10.0};
+    double last_lift_moment_s_{-10.0};
+    double last_edge_moment_s_{-10.0};
+    std::uint32_t front_airborne_ticks_{};
+    std::uint32_t leg_low_ticks_{};
+    float prev_leg_{};
+    bool save_armed_{};
+    // Spur exposure (see RiderControlParams): one stroke detector shared by physics and scoring.
+    bool DetectSpurStroke(float leg, bool bucking);
+    bool stroke_this_tick_{};
+    double spur_exposure_left_s_{};
+    double spur_exposure_elapsed_s_{};
+    double spur_severity_{1.0};
+    double beat_period_s_{0.65};       // running estimate of the landing period (the bull's rhythm)
     BullAI::BullActionKind prev_bull_action_{BullAI::BullActionKind::ChuteHold};
     std::uint32_t accumulated_assist_mask_{};
     std::uint32_t command_sequence_{};

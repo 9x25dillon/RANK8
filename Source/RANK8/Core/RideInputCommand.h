@@ -17,6 +17,7 @@ inline constexpr std::uint32_t kNone = 0U;
 inline constexpr std::uint32_t kStabilityFocus = 1U << 0;  // Left bumper / Left Shift held
 inline constexpr std::uint32_t kBeginnerSupport = 1U << 1; // Beginner skill preset
 inline constexpr std::uint32_t kOneStickAssist = 1U << 2;  // Accessibility one-stick mode
+inline constexpr std::uint32_t kAutopilot = 1U << 3;       // Watch-a-pro demo: scripted rider drives the input
 } // namespace AssistMask
 
 struct RideInputCommand

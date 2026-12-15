@@ -4,6 +4,8 @@
 #include "Core/R8CoordinateAdapters.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "Modes/R8ArenaDirector.h"
 #include "Modes/R8RideGameMode.h"
@@ -18,6 +20,7 @@
 #include "Replay/R8TelemetrySubsystem.h"
 #include "Sim/R8ProfileLoader.h"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 
@@ -35,6 +38,23 @@ std::filesystem::path GetBullBookFilePath()
 	const FString FilePath = FPaths::ConvertRelativePathToFull(
 		FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Career/BullBook.tsv")));
 	return std::filesystem::path(TCHAR_TO_UTF8(*FilePath));
+}
+
+FString Ordinal(int32 N)
+{
+	const int32 Mod100 = N % 100;
+	const TCHAR* Suffix = TEXT("th");
+	if (Mod100 < 11 || Mod100 > 13)
+	{
+		switch (N % 10)
+		{
+		case 1: Suffix = TEXT("st"); break;
+		case 2: Suffix = TEXT("nd"); break;
+		case 3: Suffix = TEXT("rd"); break;
+		default: break;
+		}
+	}
+	return FString::Printf(TEXT("%d%s"), N, Suffix);
 }
 
 uint8 PackHoofContactMask(const R8::Dynamics::DynamicsStepReport& Report)
@@ -177,10 +197,7 @@ ER8ExperienceMode UR8RideSessionComponent::CycleExperienceMode()
 		break;
 	case ER8ExperienceMode::PracticeChute:
 		ExperienceMode = ER8ExperienceMode::EventNight;
-		EventRoundIndex = 1;
-		EventQualifiedCount = 0;
-		EventAggregatePoints = 0.0;
-		bEventRoundRecorded = false;
+		StartNewEventNight();
 		break;
 	case ER8ExperienceMode::EventNight:
 		ExperienceMode = ER8ExperienceMode::RideLab;
@@ -212,22 +229,70 @@ void UR8RideSessionComponent::ConfigureDrawForCurrentMode()
 	}
 	else if (ExperienceMode == ER8ExperienceMode::EventNight)
 	{
-		if (EventRoundIndex == 1)
+		if (EventNight.IsStarted() && EventNight.PlayerRidesCurrentRound())
 		{
-			SelectBullProfile(TEXT("TestBull_01"));
-			BullSeed = 2;
-		}
-		else if (EventRoundIndex == 2)
-		{
-			SelectBullProfile(TEXT("Sidewinder_02"));
-			BullSeed = 5;
-		}
-		else
-		{
-			SelectBullProfile(TEXT("Tombstone_03"));
-			BullSeed = 6;
+			SelectBullProfile(UTF8_TO_TCHAR(EventNight.PlayerDrawBull().id.c_str()));
+			BullSeed = static_cast<int64>(EventNight.PlayerDrawSeed());
 		}
 	}
+}
+
+void UR8RideSessionComponent::StartNewEventNight()
+{
+	const std::filesystem::path DataRoot = GetDataRootPath();
+	std::vector<R8::Sim::EventBullEntry> Bulls;
+	for (const std::string& Id : R8::Sim::R8ProfileLoader::ListBullProfileIds(DataRoot))
+	{
+		R8::Sim::EventBullEntry Entry{};
+		Entry.base.simulation_hz = static_cast<std::uint32_t>(FMath::Max(1, TargetSimulationHz));
+		Entry.base.qualification_duration_s = static_cast<std::uint32_t>(FMath::Max(1, QualificationDurationSeconds));
+		Entry.base.session_seed = static_cast<std::uint64_t>(SessionSeed);
+		R8::Sim::LoadedBullProfile Meta{};
+		std::string Error;
+		if (!R8::Sim::R8ProfileLoader::LoadSimConfigFromDataRoot(DataRoot, Id, Entry.base, &Meta, Error))
+		{
+			UE_LOG(LogRANK8, Warning, TEXT("RANK8: Event Night skips bull '%s': %s"), UTF8_TO_TCHAR(Id.c_str()), UTF8_TO_TCHAR(Error.c_str()));
+			continue;
+		}
+		if (RulesetData)
+		{
+			// Rivals ride under the same ruleset overrides as the player (see BeginSession).
+			Entry.base.simulation_hz = static_cast<std::uint32_t>(FMath::Max(1, RulesetData->SimulationHz));
+			Entry.base.qualification_duration_s =
+				static_cast<std::uint32_t>(FMath::Max(1, FMath::RoundToInt(RulesetData->QualificationTimeSeconds)));
+			Entry.base.ruleset_version = static_cast<std::uint32_t>(FMath::Max(1, RulesetData->RulesetVersion));
+		}
+		Entry.id = Meta.identity;
+		Entry.display_name = Meta.display_name;
+		Bulls.push_back(std::move(Entry));
+	}
+
+	++EventNightNumber;
+	// A fresh card every event; the card number is shown so a night can be reproduced.
+	R8::Sim::EventNightConfig Config{};
+	Config.event_seed = 1U + FPlatformTime::Cycles64() % 1000000U; // fine-grained: FDateTime ticks are coarse on Linux
+	Config.short_go_size = 4;
+
+	std::vector<R8::Sim::EventRoundSpec> Card = R8::Sim::R8EventNight::DefaultCard(Bulls);
+	std::string Error;
+	if (!EventNight.Begin(Config, std::move(Bulls), std::move(Card), R8::Sim::DefaultRivalField(), "YOU", Error))
+	{
+		UE_LOG(LogRANK8, Warning, TEXT("RANK8: Event Night could not start: %s"), UTF8_TO_TCHAR(Error.c_str()));
+		return;
+	}
+	UE_LOG(LogRANK8, Log, TEXT("RANK8: Event Night #%d started (card %llu, %d riders)."),
+		EventNightNumber, static_cast<unsigned long long>(Config.event_seed), static_cast<int32>(EventNight.Entrants().size()));
+	ConfigureDrawForCurrentMode();
+}
+
+bool UR8RideSessionComponent::CanStartRide() const
+{
+	if (ExperienceMode != ER8ExperienceMode::EventNight)
+	{
+		return true;
+	}
+	return EventNight.IsStarted() && !EventNight.IsFinished() && !EventNight.RoundResolved() &&
+		EventNight.PlayerRidesCurrentRound();
 }
 
 void UR8RideSessionComponent::PrepareNextModeAttempt()
@@ -241,22 +306,50 @@ void UR8RideSessionComponent::PrepareNextModeAttempt()
 		}
 		ConfigureDrawForCurrentMode();
 	}
-	else if (ExperienceMode == ER8ExperienceMode::EventNight && bEventRoundRecorded)
+	else if (ExperienceMode == ER8ExperienceMode::EventNight)
 	{
-		if (EventRoundIndex < 3)
+		if (!EventNight.IsStarted() || EventNight.IsFinished())
 		{
-			++EventRoundIndex;
+			StartNewEventNight();
+			return;
 		}
-		else
+		bEventRevealing = false;
+		if (EventNight.RoundResolved())
 		{
-			// Start a fresh 3-round Event Night card!
-			EventRoundIndex = 1;
-			EventQualifiedCount = 0;
-			EventAggregatePoints = 0.0;
+			EventNight.AdvanceRound();
+			// Missed the short go: the rest of the field rides it now, posting one at a time.
+			if (!EventNight.IsFinished() && !EventNight.PlayerRidesCurrentRound())
+			{
+				EventNight.ResolveRoundWithoutPlayer();
+				StartEventReveal(0);
+			}
 		}
-		bEventRoundRecorded = false;
 		ConfigureDrawForCurrentMode();
 	}
+}
+
+void UR8RideSessionComponent::StartEventReveal(std::size_t AlreadyPosted)
+{
+	EventRevealBase = AlreadyPosted;
+	EventRevealStartRealSeconds = FPlatformTime::Seconds();
+	bEventRevealing = AlreadyPosted < EventNight.RidingOrder().size();
+}
+
+std::size_t UR8RideSessionComponent::GetEventRevealedRiders() const
+{
+	const std::size_t All = EventNight.RidingOrder().size();
+	if (!bEventRevealing || EventNight.IsFinished())
+	{
+		return All;
+	}
+	const double Elapsed = FPlatformTime::Seconds() - EventRevealStartRealSeconds - EventRevealDelaySeconds;
+	const std::size_t Posted = Elapsed < 0.0 ? 0U : 1U + static_cast<std::size_t>(Elapsed / EventRevealIntervalSeconds);
+	return FMath::Min(All, EventRevealBase + Posted);
+}
+
+bool UR8RideSessionComponent::IsEventRevealing() const
+{
+	return bEventRevealing && !EventNight.IsFinished() && GetEventRevealedRiders() < EventNight.RidingOrder().size();
 }
 
 FString UR8RideSessionComponent::GetExperienceBannerText() const
@@ -276,8 +369,29 @@ FString UR8RideSessionComponent::GetExperienceBannerText() const
 		}
 		return TEXT("PRACTICE 3/3: Hold High Free-Arm Poise on Sidewinder  (M)");
 	case ER8ExperienceMode::EventNight:
-		return FString::Printf(TEXT("EVENT NIGHT — Round %d/3   •   %d Qualified   •   Aggregate %.1f pts  (M)"),
-			EventRoundIndex, EventQualifiedCount, EventAggregatePoints);
+	{
+		if (!EventNight.IsStarted())
+		{
+			return TEXT("EVENT NIGHT — no bulls loaded  (M)");
+		}
+		const std::vector<std::size_t> Order = EventNight.StandingsAfterRiders(GetEventRevealedRiders());
+		const std::vector<R8::Sim::EventEntrant> Entrants = EventNight.EntrantsAfterRiders(GetEventRevealedRiders());
+		const int32 Place = 1 + static_cast<int32>(
+			std::find(Order.begin(), Order.end(), R8::Sim::R8EventNight::PlayerIndex()) - Order.begin());
+		const auto& You = Entrants[R8::Sim::R8EventNight::PlayerIndex()];
+		const FString Card = FString::Printf(TEXT("EVENT NIGHT #%d (card %llu)"),
+			EventNightNumber, static_cast<unsigned long long>(EventNight.Config().event_seed));
+		if (EventNight.IsFinished())
+		{
+			return FString::Printf(TEXT("%s — FINAL   •   Champion: %s   •   You placed %s  (M)"),
+				*Card, UTF8_TO_TCHAR(Entrants[Order.front()].name.c_str()), *Ordinal(Place));
+		}
+		const FString RoundLabel = UTF8_TO_TCHAR(EventNight.Round(EventNight.CurrentRound()).label.c_str());
+		const FString SatOut = EventNight.PlayerRidesCurrentRound() ? FString() : FString(TEXT("   •   you missed the cut"));
+		return FString::Printf(TEXT("%s — %s (%d/%d)   •   You: %s, %d ride%s, %.1f pts%s  (M)"),
+			*Card, *RoundLabel, static_cast<int32>(EventNight.CurrentRound()) + 1, static_cast<int32>(EventNight.RoundCount()),
+			*Ordinal(Place), You.QualifiedRides(), You.QualifiedRides() == 1 ? TEXT("") : TEXT("s"), You.Aggregate(), *SatOut);
+	}
 	}
 	return TEXT("RIDE LAB");
 }
@@ -312,6 +426,10 @@ FString UR8RideSessionComponent::CycleAssistPreset()
 FString UR8RideSessionComponent::GetAssistPresetLabel() const
 {
 	using namespace R8::Core::AssistMask;
+	if (bAutopilot)
+	{
+		return TEXT("AUTOPILOT: watching a pro (demo, no score)");
+	}
 	if (BaseAssistPresetMask == kNone)
 	{
 		return TEXT("SIMULATION (Unassisted)");
@@ -335,7 +453,7 @@ void UR8RideSessionComponent::BeginSession()
 	Config.simulation_hz = static_cast<std::uint32_t>(FMath::Max(1, TargetSimulationHz));
 	Config.qualification_duration_s = static_cast<std::uint32_t>(FMath::Max(1, QualificationDurationSeconds));
 	Config.ruleset_version = 1;
-	Config.assistance_level = BaseAssistPresetMask;
+	Config.assistance_level = BaseAssistPresetMask | (bAutopilot ? R8::Core::AssistMask::kAutopilot : 0U);
 	Config.bull_seed = static_cast<std::uint64_t>(BullSeed);
 	Config.session_seed = static_cast<std::uint64_t>(SessionSeed);
 
@@ -391,11 +509,19 @@ void UR8RideSessionComponent::BeginSession()
 		RiderCharacter->SnapBackToSaddle();
 	}
 
+	EndOutcomeSlowMo();
 	Simulation.Begin(Config);
+	if (bAutopilot)
+	{
+		// A pro who spurs every landing: quick hands, tight timing.
+		const R8::Sim::RivalProfile Pro{"Autopilot", "", 3.0, 0.7, 1.0F, 8, 0.0F, 0.0, 0, 1, 0.03};
+		Autopilot.Begin(Pro, static_cast<std::uint64_t>(BullSeed) * 7919U, Simulation.DtSeconds());
+	}
+	LastBeatPulseSimSeconds = -1.0;
+	LastPulsedMomentCount = 0;
 	LastStepReport = R8::Dynamics::DynamicsStepReport{};
 	LastBullActionName = TEXT("RELEASE");
 	StepAccumulatorSeconds = 0.0;
-	bEventRoundRecorded = false;
 	PulseControllerHaptic(0.55f, 0.12f);
 
 	if (UWorld* World = GetWorld())
@@ -414,6 +540,20 @@ void UR8RideSessionComponent::BeginSession()
 
 void UR8RideSessionComponent::ResetSession()
 {
+	if (ExperienceMode == ER8ExperienceMode::EventNight && Simulation.IsActive() && CanStartRide())
+	{
+		// Pulling out mid-ride is a turned-out ride: no score, and no free re-ride on the same draw.
+		R8::Rules::RideEvaluationResult TurnedOut = Simulation.Evaluation();
+		TurnedOut.qualified = false;
+		TurnedOut.has_rider_score = false;
+		TurnedOut.rider_points = 0.0;
+		TurnedOut.total_points = 0.0;
+		TurnedOut.official_time_s = Simulation.Clock().TimeSeconds();
+		EventNight.RecordPlayerRide(TurnedOut, BaseAssistPresetMask != 0U);
+		StartEventReveal(EventNight.PlayerOrderPosition() + 1);
+		UE_LOG(LogRANK8, Log, TEXT("RANK8: Event Night ride abandoned at %.2fs: posted as no score."), TurnedOut.official_time_s);
+	}
+	EndOutcomeSlowMo();
 	Simulation.Reset();
 	LastStepReport = R8::Dynamics::DynamicsStepReport{};
 	LastBullActionName = TEXT("CHUTE_HOLD");
@@ -443,6 +583,7 @@ void UR8RideSessionComponent::ResetSession()
 
 bool UR8RideSessionComponent::StartReplay()
 {
+	EndOutcomeSlowMo(); // replays run at their own chosen speed
 	UWorld* World = GetWorld();
 	UR8ReplaySubsystem* Replay = World ? World->GetSubsystem<UR8ReplaySubsystem>() : nullptr;
 	if (Simulation.IsActive() || !Replay || !Replay->StartPlayback())
@@ -579,9 +720,51 @@ void UR8RideSessionComponent::ApplyReplayFrame(const FR8ReplayFrame& Frame)
 	}
 }
 
+void UR8RideSessionComponent::BeginOutcomeSlowMo()
+{
+	UWorld* World = GetWorld();
+	if (!World || OutcomeSlowMoScale >= 0.999f || OutcomeSlowMoRealSeconds <= 0.0f)
+	{
+		return;
+	}
+	UGameplayStatics::SetGlobalTimeDilation(this, OutcomeSlowMoScale);
+	SlowMoEndRealSeconds = World->GetRealTimeSeconds() + OutcomeSlowMoRealSeconds;
+	bSlowMoActive = true;
+}
+
+void UR8RideSessionComponent::EndOutcomeSlowMo()
+{
+	if (bSlowMoActive)
+	{
+		UGameplayStatics::SetGlobalTimeDilation(this, 1.0f);
+		bSlowMoActive = false;
+	}
+}
+
+void UR8RideSessionComponent::TickOutcomeSlowMo()
+{
+	const UWorld* World = GetWorld();
+	if (!bSlowMoActive || !World)
+	{
+		return;
+	}
+	// Hold, then ease back to real time over 0.35 s of real time.
+	const double Over = World->GetRealTimeSeconds() - SlowMoEndRealSeconds;
+	if (Over >= 0.35)
+	{
+		EndOutcomeSlowMo();
+	}
+	else if (Over > 0.0)
+	{
+		const float Alpha = static_cast<float>(Over / 0.35);
+		UGameplayStatics::SetGlobalTimeDilation(this, FMath::Lerp(OutcomeSlowMoScale, 1.0f, Alpha * Alpha));
+	}
+}
+
 void UR8RideSessionComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	TickOutcomeSlowMo();
 
 	HapticCooldownSeconds = FMath::Max(0.0, HapticCooldownSeconds - static_cast<double>(DeltaTime));
 
@@ -636,8 +819,33 @@ void UR8RideSessionComponent::StepSimulationFixed()
 		}
 	}
 
+	if (bAutopilot)
+	{
+		Intent = Autopilot.Next(Simulation);
+		Intent.assist_mask = ActiveAssists | R8::Core::AssistMask::kAutopilot;
+	}
 	const R8::Sim::RideStepResult Step = Simulation.Step(Intent);
+	if (bAutopilot)
+	{
+		Autopilot.Observe(Step);
+	}
 	LastStepReport = Step.report;
+
+	// Feel the beat: a short rumble on each front-end landing, a firmer one for a spur on the beat.
+	if (Simulation.LastFrontTouchdownS() > LastBeatPulseSimSeconds)
+	{
+		LastBeatPulseSimSeconds = Simulation.LastFrontTouchdownS();
+		PulseControllerHaptic(0.30f, 0.05f);
+	}
+	const auto& Feed = Simulation.Moments();
+	for (std::size_t i = LastPulsedMomentCount; i < Feed.size(); ++i)
+	{
+		if (Feed[i].kind == R8::Sim::RideMomentKind::SpurOnBeat)
+		{
+			PulseControllerHaptic(0.55f, 0.07f);
+		}
+	}
+	LastPulsedMomentCount = Feed.size();
 	const R8::Core::RideState& RideState = Simulation.State();
 	const R8::Core::RideInputCommand& InputCmd = Step.input;
 	const R8::Dynamics::DynamicsStepReport& StepReport = Step.report;
@@ -793,24 +1001,27 @@ void UR8RideSessionComponent::StepSimulationFixed()
 			TCHAR_TO_UTF8(*ActiveBullDisplayName),
 			Simulation.Config().bull,
 			Evaluation);
-		std::string SaveError;
-		BullBook.SaveToFile(GetBullBookFilePath(), SaveError);
+		// Automated/offscreen runs pass -R8NoBullBook so scripted rides never land in the player's records.
+		if (!FParse::Param(FCommandLine::Get(), TEXT("R8NoBullBook")))
+		{
+			std::string SaveError;
+			BullBook.SaveToFile(GetBullBookFilePath(), SaveError);
+		}
 
 		if (ExperienceMode == ER8ExperienceMode::PracticeChute)
 		{
 			bLastLessonPassed = Evaluation.qualified;
 		}
-		else if (ExperienceMode == ER8ExperienceMode::EventNight && !bEventRoundRecorded)
+		else if (ExperienceMode == ER8ExperienceMode::EventNight)
 		{
-			bEventRoundRecorded = true;
-			if (Evaluation.qualified)
-			{
-				++EventQualifiedCount;
-				EventAggregatePoints += Evaluation.total_points;
-			}
+			// Posts the player's ride (assisted rides are exhibition), then the rivals ride their draws.
+			EventNight.RecordPlayerRide(Evaluation, !Evaluation.is_unassisted_competitive);
+			StartEventReveal(EventNight.PlayerOrderPosition() + 1);
 		}
 
 		PulseControllerHaptic(Evaluation.qualified ? 0.70f : 0.95f, Evaluation.qualified ? 0.30f : 0.22f);
+		// The outcome is decided: stretch the horn or the wreck in real time (the sim is already finished).
+		BeginOutcomeSlowMo();
 
 		if (!Evaluation.qualified && RiderCharacter)
 		{
