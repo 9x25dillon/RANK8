@@ -2,6 +2,7 @@
 // seeds and report qualify rate and mean survival time.
 //
 //   rank8_balance_sweep [seeds=50] [key=value ...]
+//   rank8_balance_sweep --roster [seeds=100]   qualify rate + mean time of every archetype vs EACH bull in Data/bulls
 //   rank8_balance_sweep --check     assert the balance targets over 200 seeds (CTest)
 //
 // Overrides (all optional) let you try tuning without editing source:
@@ -183,6 +184,8 @@ int main(int argc, char** argv)
 {
     std::uint64_t seeds = 50;
     bool check = false;
+    bool roster = false;
+    bool seeds_given = false;
     R8::Sim::RideSimConfig config;
     for (int i = 1; i < argc; ++i)
     {
@@ -190,6 +193,11 @@ int main(int argc, char** argv)
         {
             check = true;
             seeds = 200;
+            continue;
+        }
+        if (std::strcmp(argv[i], "--roster") == 0)
+        {
+            roster = true;
             continue;
         }
         if (std::strchr(argv[i], '='))
@@ -203,7 +211,57 @@ int main(int argc, char** argv)
         else
         {
             seeds = std::strtoull(argv[i], nullptr, 10);
+            seeds_given = true;
         }
+    }
+
+    if (roster)
+    {
+#ifdef R8_DATA_DIR
+        if (!seeds_given)
+        {
+            seeds = 100;
+        }
+        std::printf("roster: %llu seeds per cell, qualify%% / mean time (s)\n", static_cast<unsigned long long>(seeds));
+        std::printf("%-16s", "rider");
+        const std::vector<std::string> ids = R8::Sim::R8ProfileLoader::ListBullProfileIds(R8_DATA_DIR);
+        for (const std::string& id : ids)
+        {
+            std::printf(" %18s", id.c_str());
+        }
+        std::printf("\n");
+        for (const Archetype& rider : kArchetypes)
+        {
+            std::printf("%-16s", rider.name);
+            for (const std::string& id : ids)
+            {
+                R8::Sim::RideSimConfig bull_config = config;
+                std::string err;
+                if (!R8::Sim::R8ProfileLoader::LoadSimConfigFromDataRoot(R8_DATA_DIR, id, bull_config, nullptr, err))
+                {
+                    std::fprintf(stderr, "%s\n", err.c_str());
+                    return 2;
+                }
+                int qualified = 0;
+                double total_time = 0.0;
+                for (std::uint64_t seed = 1; seed <= seeds; ++seed)
+                {
+                    const Result r = Ride(rider, seed, bull_config);
+                    qualified += r.qualified ? 1 : 0;
+                    total_time += r.time_s;
+                }
+                char cell[32];
+                std::snprintf(cell, sizeof(cell), "%3.0f%% / %5.2fs", 100.0 * qualified / static_cast<double>(seeds),
+                    total_time / static_cast<double>(seeds));
+                std::printf(" %18s", cell);
+            }
+            std::printf("\n");
+        }
+        return 0;
+#else
+        std::fprintf(stderr, "--roster needs R8_DATA_DIR\n");
+        return 2;
+#endif
     }
 
     std::printf("%-16s %9s %10s %6s %6s %6s %6s\n", "rider", "qualify", "mean_time", "side", "fwd", "back", "hand");
