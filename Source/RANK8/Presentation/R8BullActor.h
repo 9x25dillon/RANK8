@@ -65,6 +65,9 @@ public:
 	TObjectPtr<UStaticMeshComponent> BullRopeProxy;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
+	TArray<TObjectPtr<UStaticMeshComponent>> RopeDetailProxies;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
 	TObjectPtr<USceneComponent> NeckPivot;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
@@ -90,6 +93,24 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
 	TArray<TObjectPtr<UStaticMeshComponent>> HoofProxies;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
+	TArray<TObjectPtr<USceneComponent>> LowerLegPivots;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
+	TArray<TObjectPtr<UStaticMeshComponent>> HideDetailProxies;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
+	TArray<TObjectPtr<UStaticMeshComponent>> HornTipProxies;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
+	TArray<TObjectPtr<UStaticMeshComponent>> EyeProxies;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
+	TObjectPtr<UStaticMeshComponent> MuzzleProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")
+	TObjectPtr<UStaticMeshComponent> TailTuftProxy;
 
 	/** Where the rider sits, on top of the body behind the withers. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Bull")

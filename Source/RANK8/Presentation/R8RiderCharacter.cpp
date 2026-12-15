@@ -32,56 +32,84 @@ AR8RiderCharacter::AR8RiderCharacter()
 	DismountRoot = CreateDefaultSubobject<USceneComponent>(TEXT("DismountRoot"));
 	DismountRoot->SetupAttachment(Root);
 
-	PelvisProxy = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PelvisProxy"));
-	PelvisProxy->SetupAttachment(DismountRoot);
-	SetupProxy(PelvisProxy, CubeMesh.Object, FVector(0.0, 0.0, 8.0), FVector(0.28, 0.38, 0.18));
+	auto Part = [this](const TCHAR* Name, USceneComponent* Parent, UStaticMesh* Mesh,
+		const FVector& Location, const FVector& Scale, const FRotator& Rotation = FRotator::ZeroRotator)
+	{
+		UStaticMeshComponent* Component = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Component->SetupAttachment(Parent);
+		SetupProxy(Component, Mesh, Location, Scale, Rotation);
+		return Component;
+	};
+	PelvisProxy = Part(TEXT("PelvisProxy"), DismountRoot, SphereMesh.Object,
+		FVector(0.0, 0.0, 8.0), FVector(0.34, 0.41, 0.24));
+	BeltProxy = Part(TEXT("BeltProxy"), DismountRoot, CylinderMesh.Object,
+		FVector(0.0, 0.0, 15.0), FVector(0.30, 0.40, 0.05));
+	BuckleProxy = Part(TEXT("BuckleProxy"), DismountRoot, CubeMesh.Object,
+		FVector(15.5, 0.0, 15.0), FVector(0.025, 0.09, 0.065));
 
-	LeftLegProxy = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LeftLegProxy"));
-	LeftLegProxy->SetupAttachment(DismountRoot);
-	SetupProxy(LeftLegProxy, CubeMesh.Object, FVector(5.0, -47.0, -30.0), FVector(0.16, 0.14, 0.75), FRotator(0.0, 0.0, 12.0));
-
-	RightLegProxy = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RightLegProxy"));
-	RightLegProxy->SetupAttachment(DismountRoot);
-	SetupProxy(RightLegProxy, CubeMesh.Object, FVector(5.0, 47.0, -30.0), FVector(0.16, 0.14, 0.75), FRotator(0.0, 0.0, -12.0));
+	// Thigh, knee, chap and boot share an unscaled pivot so squeeze never scales the boot.
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const double Sign = Side == 0 ? -1.0 : 1.0;
+		USceneComponent* Pivot = CreateDefaultSubobject<USceneComponent>(*FString::Printf(TEXT("ChapPivot%d"), Side));
+		Pivot->SetupAttachment(DismountRoot);
+		ChapPivots.Add(Pivot);
+		const FVector Hip(0.0, Sign * 16.0, 7.0);
+		const FVector Knee(17.0, Sign * 46.0, -20.0);
+		const FVector Ankle(-1.0, Sign * 51.0, -62.0);
+		UStaticMeshComponent* Thigh = Part(*FString::Printf(TEXT("ThighProxy%d"), Side), Pivot,
+			SphereMesh.Object, FVector::ZeroVector, FVector::OneVector);
+		PoseProxySegment(Thigh, Hip, Knee, 19.0f);
+		ChapDetailProxies.Add(Thigh);
+		ChapDetailProxies.Add(Part(*FString::Printf(TEXT("RiderKneeProxy%d"), Side), Pivot,
+			SphereMesh.Object, Knee, FVector(0.19, 0.18, 0.22)));
+		UStaticMeshComponent* Leg = Part(Side == 0 ? TEXT("LeftLegProxy") : TEXT("RightLegProxy"), Pivot,
+			SphereMesh.Object, FVector::ZeroVector, FVector::OneVector);
+		PoseProxySegment(Leg, Knee, Ankle, 17.0f);
+		if (Side == 0) { LeftLegProxy = Leg; } else { RightLegProxy = Leg; }
+		BootProxies.Add(Part(*FString::Printf(TEXT("BootProxy%d"), Side), Pivot, CubeMesh.Object,
+			Ankle + FVector(7.0, 0.0, -3.0), FVector(0.29, 0.16, 0.15), FRotator(0.0, Sign * 8.0, 0.0)));
+		for (int32 Fringe = 0; Fringe < 4; ++Fringe)
+		{
+			ChapDetailProxies.Add(Part(*FString::Printf(TEXT("ChapFringe%d_%d"), Side, Fringe), Pivot,
+				CubeMesh.Object, FVector(7.0 - Fringe * 2.0, Sign * 58.0, -22.0 - Fringe * 8.0),
+				FVector(0.14, 0.025, 0.055), FRotator(-18.0, 0.0, Sign * 12.0)));
+		}
+	}
 
 	TorsoPivot = CreateDefaultSubobject<USceneComponent>(TEXT("TorsoPivot"));
 	TorsoPivot->SetupAttachment(DismountRoot);
 	TorsoPivot->SetRelativeLocation(FVector(0.0, 0.0, 15.0));
+	TorsoProxy = Part(TEXT("TorsoProxy"), TorsoPivot, SphereMesh.Object,
+		FVector(0.0, 0.0, 30.0), FVector(0.32, 0.46, 0.60));
+	VestProxy = Part(TEXT("VestProxy"), TorsoPivot, CubeMesh.Object,
+		FVector(0.0, 0.0, 30.0), FVector(0.34, 0.48, 0.46));
+	NeckProxy = Part(TEXT("NeckProxy"), TorsoPivot, CylinderMesh.Object,
+		FVector(0.0, 0.0, 63.0), FVector(0.12, 0.12, 0.15));
+	HeadProxy = Part(TEXT("HeadProxy"), TorsoPivot, SphereMesh.Object,
+		FVector(1.0, 0.0, 74.0), FVector(0.23, 0.22, 0.27));
 
-	TorsoProxy = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TorsoProxy"));
-	TorsoProxy->SetupAttachment(TorsoPivot);
-	SetupProxy(TorsoProxy, CubeMesh.Object, FVector(0.0, 0.0, 30.0), FVector(0.24, 0.42, 0.58));
+	// A broad oval brim and low rounded crown read as a cowboy hat rather than a top hat.
+	HatBrimProxy = Part(TEXT("HatBrimProxy"), TorsoPivot, CylinderMesh.Object,
+		FVector(1.0, 0.0, 85.0), FVector(0.54, 0.44, 0.025), FRotator(-5.0, 0.0, 0.0));
+	HatCrownProxy = Part(TEXT("HatCrownProxy"), TorsoPivot, SphereMesh.Object,
+		FVector(0.0, 0.0, 91.0), FVector(0.29, 0.25, 0.18));
+	HatBandProxy = Part(TEXT("HatBandProxy"), TorsoPivot, CylinderMesh.Object,
+		FVector(0.0, 0.0, 87.0), FVector(0.28, 0.24, 0.025));
 
-	HeadProxy = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeadProxy"));
-	HeadProxy->SetupAttachment(TorsoPivot);
-	SetupProxy(HeadProxy, SphereMesh.Object, FVector(0.0, 0.0, 72.0), FVector(0.23, 0.23, 0.25));
-
-	// Cowboy hat for clear rider head orientation at any camera distance.
-	HatBrimProxy = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HatBrimProxy"));
-	HatBrimProxy->SetupAttachment(TorsoPivot);
-	SetupProxy(HatBrimProxy, CylinderMesh.Object, FVector(1.0, 0.0, 82.0), FVector(0.42, 0.38, 0.03));
-
-	HatCrownProxy = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HatCrownProxy"));
-	HatCrownProxy->SetupAttachment(TorsoPivot);
-	SetupProxy(HatCrownProxy, CylinderMesh.Object, FVector(0.0, 0.0, 89.0), FVector(0.24, 0.22, 0.13));
-
-	// Right riding arm reaching forward/down to the bull rope.
 	RidingArmPivot = CreateDefaultSubobject<USceneComponent>(TEXT("RidingArmPivot"));
 	RidingArmPivot->SetupAttachment(TorsoPivot);
-	RidingArmPivot->SetRelativeLocation(FVector(4.0, 23.0, 52.0));
+	RidingArmPivot->SetRelativeLocation(FVector(2.0, 23.0, 51.0));
+	RidingArmProxy = Part(TEXT("RidingArmProxy"), RidingArmPivot, CylinderMesh.Object, FVector::ZeroVector, FVector::OneVector);
+	RidingForearmProxy = Part(TEXT("RidingForearmProxy"), RidingArmPivot, CylinderMesh.Object, FVector::ZeroVector, FVector::OneVector);
+	RidingHandProxy = Part(TEXT("RidingHandProxy"), RidingArmPivot, SphereMesh.Object, FVector::ZeroVector, FVector(0.12, 0.09, 0.11));
 
-	RidingArmProxy = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RidingArmProxy"));
-	RidingArmProxy->SetupAttachment(RidingArmPivot);
-	SetupProxy(RidingArmProxy, CylinderMesh.Object, FVector(16.0, -12.0, -24.0), FVector(0.11, 0.11, 0.56), FRotator(-34.0, -20.0, 18.0));
-
-	// Left free arm raised overhead for inertial counterbalance (R8-018, R8-020).
 	FreeArmPivot = CreateDefaultSubobject<USceneComponent>(TEXT("FreeArmPivot"));
 	FreeArmPivot->SetupAttachment(TorsoPivot);
-	FreeArmPivot->SetRelativeLocation(FVector(0.0, -24.0, 54.0));
-
-	FreeArmProxy = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FreeArmProxy"));
-	FreeArmProxy->SetupAttachment(FreeArmPivot);
-	SetupProxy(FreeArmProxy, CylinderMesh.Object, FVector(-4.0, -24.0, 22.0), FVector(0.11, 0.11, 0.62), FRotator(0.0, 0.0, -48.0));
+	FreeArmPivot->SetRelativeLocation(FVector(0.0, -23.0, 51.0));
+	FreeArmProxy = Part(TEXT("FreeArmProxy"), FreeArmPivot, CylinderMesh.Object, FVector::ZeroVector, FVector::OneVector);
+	FreeForearmProxy = Part(TEXT("FreeForearmProxy"), FreeArmPivot, CylinderMesh.Object, FVector::ZeroVector, FVector::OneVector);
+	FreeHandProxy = Part(TEXT("FreeHandProxy"), FreeArmPivot, SphereMesh.Object, FVector::ZeroVector, FVector(0.10, 0.08, 0.13));
 
 	ChaseArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("ChaseArm"));
 	ChaseArm->SetupAttachment(Root);
@@ -118,6 +146,29 @@ void AR8RiderCharacter::BeginPlay()
 	TintProxy(PelvisProxy, ChapsColor);       SetProxyScalar(PelvisProxy, TEXT("Roughness"), 0.52f);
 	TintProxy(LeftLegProxy, ChapsColor);      SetProxyScalar(LeftLegProxy, TEXT("Roughness"), 0.52f);
 	TintProxy(RightLegProxy, ChapsColor);     SetProxyScalar(RightLegProxy, TEXT("Roughness"), 0.52f);
+	TintProxy(VestProxy, FLinearColor(0.045f, 0.060f, 0.075f));
+	SetProxyScalar(VestProxy, TEXT("Roughness"), 0.70f);
+	TintProxy(BeltProxy, FLinearColor(0.085f, 0.045f, 0.020f));
+	TintProxy(BuckleProxy, FLinearColor(0.70f, 0.55f, 0.30f));
+	SetProxyScalar(BuckleProxy, TEXT("Metallic"), 0.75f);
+	SetProxyScalar(BuckleProxy, TEXT("Roughness"), 0.38f);
+	TintProxy(NeckProxy, FLinearColor(0.72f, 0.56f, 0.42f));
+	TintProxy(HatBandProxy, FLinearColor(0.08f, 0.045f, 0.025f));
+	TintProxy(RidingForearmProxy, ShirtColor * 0.95f);
+	TintProxy(FreeForearmProxy, ShirtColor);
+	TintProxy(RidingHandProxy, FLinearColor(0.28f, 0.16f, 0.07f));
+	TintProxy(FreeHandProxy, FLinearColor(0.72f, 0.56f, 0.42f));
+	for (UStaticMeshComponent* Detail : ChapDetailProxies)
+	{
+		TintProxy(Detail, ChapsColor);
+		SetProxyScalar(Detail, TEXT("Roughness"), 0.78f);
+	}
+	for (UStaticMeshComponent* Boot : BootProxies)
+	{
+		TintProxy(Boot, FLinearColor(0.11f, 0.055f, 0.025f));
+		SetProxyScalar(Boot, TEXT("Roughness"), 0.58f);
+	}
+	ApplySimulatedPosture(0.0f, 0.0f);
 	RefreshCameraRig();
 }
 
@@ -242,29 +293,49 @@ void AR8RiderCharacter::ApplySimulatedPosture(
 		RiderMesh->SetRelativeRotation(Posture);
 	}
 
-	// Free arm sweeps from waist/slap (-20 deg) up to high counterbalance (+75 deg).
+	using R8::Presentation::PoseProxySegment;
+	// Both arm segments meet at the elbow. The free hand follows the actual sim poise.
 	if (FreeArmPivot)
 	{
-		const float ArmRollDeg = -FMath::RadiansToDegrees(FreeArmElevationRad - 0.65f) * 1.15f;
-		const float ArmYawDeg = FMath::RadiansToDegrees(TorsoTwistRad) * 0.45f;
-		FreeArmPivot->SetRelativeRotation(FRotator(0.0f, ArmYawDeg, ArmRollDeg));
+		const double Elevation = FMath::Clamp(static_cast<double>(FreeArmElevationRad), -0.35, 1.45);
+		const FVector Elbow(-5.0, -31.0 * FMath::Cos(Elevation), 31.0 * FMath::Sin(Elevation));
+		const FVector Hand = Elbow + FVector(-6.0, -30.0 * FMath::Cos(Elevation + 0.35), 30.0 * FMath::Sin(Elevation + 0.35));
+		FreeArmPivot->SetRelativeRotation(FRotator(0.0, FMath::RadiansToDegrees(TorsoTwistRad) * 0.25f, 0.0));
+		PoseProxySegment(FreeArmProxy, FVector::ZeroVector, Elbow, 11.5f);
+		PoseProxySegment(FreeForearmProxy, Elbow, Hand, 9.0f);
+		FreeHandProxy->SetRelativeLocation(Hand);
 	}
 
-	// Riding arm releases visibly when hand comes off the bull rope.
-	if (RidingArmPivot)
+	if (RidingArmPivot && DismountRoot)
 	{
-		RidingArmPivot->SetRelativeRotation(bHandAttached ? FRotator::ZeroRotator : FRotator(38.0f, 24.0f, -45.0f));
+		// Render-only two-bone reach. Clamp to arm length: this never pulls the torso or applies a force.
+		RidingArmPivot->SetRelativeRotation(FRotator::ZeroRotator);
+		const FVector RopeWorld = DismountRoot->GetComponentTransform().TransformPosition(FVector(10.0, 0.0, 6.0));
+		const FVector Target = bHandAttached && !bDismounting
+			? RidingArmPivot->GetComponentTransform().InverseTransformPosition(RopeWorld)
+			: FVector(24.0, 26.0, 9.0);
+		constexpr double UpperLength = 32.0;
+		constexpr double LowerLength = 35.0;
+		const double Distance = FMath::Clamp(Target.Size(), 3.1, UpperLength + LowerLength - 0.1);
+		const FVector Direction = Target.GetSafeNormal();
+		FVector BendAxis = (FVector::RightVector - Direction * FVector::DotProduct(FVector::RightVector, Direction)).GetSafeNormal();
+		if (BendAxis.IsNearlyZero()) { BendAxis = FVector::ForwardVector; }
+		const double Along = (UpperLength * UpperLength - LowerLength * LowerLength + Distance * Distance) / (2.0 * Distance);
+		const double Bend = FMath::Sqrt(FMath::Max(0.0, UpperLength * UpperLength - Along * Along));
+		const FVector Elbow = Direction * Along + BendAxis * Bend;
+		const FVector Hand = Direction * Distance;
+		PoseProxySegment(RidingArmProxy, FVector::ZeroVector, Elbow, 11.5f);
+		PoseProxySegment(RidingForearmProxy, Elbow, Hand, 9.0f);
+		RidingHandProxy->SetRelativeLocation(Hand);
 	}
 
-	// Leg squeeze clamps boots tighter against the bull's ribs.
 	const float SqueezeClampCm = 5.0f * FMath::Clamp(LegSqueeze, 0.0f, 1.0f);
-	if (LeftLegProxy)
+	for (int32 Side = 0; Side < ChapPivots.Num(); ++Side)
 	{
-		LeftLegProxy->SetRelativeLocation(FVector(5.0f, -47.0f + SqueezeClampCm, -30.0f));
-	}
-	if (RightLegProxy)
-	{
-		RightLegProxy->SetRelativeLocation(FVector(5.0f, 47.0f - SqueezeClampCm, -30.0f));
+		const double Sign = Side == 0 ? -1.0 : 1.0;
+		ChapPivots[Side]->SetRelativeLocation(FVector(0.0, -Sign * SqueezeClampCm, 0.0));
+		const float FollowPitch = FMath::Clamp(FMath::RadiansToDegrees(PelvisPitchRad) * 0.12f, -5.0f, 5.0f);
+		ChapPivots[Side]->SetRelativeRotation(FRotator(-FollowPitch, 0.0, 0.0));
 	}
 }
 
@@ -304,6 +375,19 @@ void AR8RiderCharacter::RefreshCameraRig()
 	{
 		return;
 	}
+
+	// Keep our head and hat out of the first-person near plane, restoring them in every other camera.
+	const bool bShowHead = CameraMode != ER8CameraMode::RiderPOV;
+	// Shift the camera right in its own frame so the ride sits left of the Event Night board.
+	const bool bHudFraming = CameraMode == ER8CameraMode::Chase || CameraMode == ER8CameraMode::Broadcast;
+	ChaseArm->SocketOffset = bHudFraming ? FVector(0.0, 120.0, 0.0) : FVector::ZeroVector;
+	ChaseArm->bEnableCameraRotationLag = bShowHead;
+	ChaseArm->CameraRotationLagSpeed = 2.6f;
+	HeadProxy->SetVisibility(bShowHead);
+	HatBrimProxy->SetVisibility(bShowHead);
+	HatCrownProxy->SetVisibility(bShowHead);
+	HatBandProxy->SetVisibility(bShowHead);
+	NeckProxy->SetVisibility(bShowHead);
 
 	switch (CameraMode)
 	{
