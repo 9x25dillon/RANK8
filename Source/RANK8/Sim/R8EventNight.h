@@ -72,10 +72,11 @@ struct EventNightConfig
 };
 
 /**
- * Event flow: for each round, the player rides their draw (or sits out a short
- * go they did not make), then `RecordPlayerRide` / `ResolveRoundWithoutPlayer`
- * rides every rival on their own draw through `R8RideSimulation`, then
- * `AdvanceRound` moves on. Standings rank by qualified rides, then aggregate
+ * Event flow: each round starts by riding every rival ahead of the player in the
+ * riding order (through `R8RideSimulation`, on their own draws). The player rides
+ * their draw, then `RecordPlayerRide` rides the rest; a player who missed the
+ * short go sits it out and the field rides it at once. `AdvanceRound` moves on.
+ * Results depend only on each rider's own seeds, never on the order. Standings rank by qualified rides, then aggregate
  * points, then best single ride, then total seconds ridden, then entry order
  * (only for exact ties). The same event seed and
  * player results always produce the same event.
@@ -129,6 +130,25 @@ public:
     /** Move to the next round once this one is resolved; finishes after the last. Returns false if not resolved. */
     bool AdvanceRound();
 
+    /**
+     * This round's riding order (entrant indices). Round 1 is a seeded draw; later rounds
+     * and the short go run in reverse standings, so the leader rides last. Riders ahead of
+     * the player have already ridden when the round starts; the rest ride after the player.
+     */
+    [[nodiscard]] const std::vector<std::size_t>& RidingOrder() const { return order_; }
+    /** How many riders in RidingOrder() have ridden this round so far. */
+    [[nodiscard]] std::size_t RiddenCount() const { return next_rider_; }
+
+    /** What the player's ride this round needs to take over first place, given who has ridden so far. */
+    struct LeadTarget
+    {
+        bool can_lead{};               // a qualified ride this round can put the player first
+        bool any_ride_leads{};         // any qualified ride does it (nobody else would be level on rides)
+        double points_needed{};        // otherwise: the total (out of 100) needed; ties go the other way
+        std::size_t leader{};          // who the player is chasing
+    };
+    [[nodiscard]] LeadTarget PlayerLeadTarget() const;
+
     /** Entrant indices, best first. */
     [[nodiscard]] std::vector<std::size_t> Standings() const;
 
@@ -155,7 +175,9 @@ public:
         std::uint64_t form_seed);
 
 private:
-    void ResolveRivals();
+    void StartRound();
+    void RideRival(std::size_t entrant);
+    void RideRivalsUntilPlayerOrEnd();
     void SelectShortGoField();
 
     EventNightConfig config_{};
@@ -164,6 +186,8 @@ private:
     std::vector<RivalProfile> rivals_{};
     std::vector<EventEntrant> entrants_{};
     std::vector<bool> short_go_field_{}; // per entrant; valid once a short-go round is current
+    std::vector<std::size_t> order_{};
+    std::size_t next_rider_{};
     std::size_t round_{};
     bool round_resolved_{};
     bool started_{};

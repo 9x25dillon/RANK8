@@ -95,6 +95,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "RANK8|Session")
 	bool IsAutopilot() const { return bAutopilot; }
 
+	/** A declared assist (preset or autopilot) is set for the next ride: in competitive modes it is an exhibition. */
+	UFUNCTION(BlueprintPure, Category = "RANK8|Session")
+	bool IsDeclaringAssist() const { return BaseAssistPresetMask != 0U || bAutopilot; }
+
 	UFUNCTION(BlueprintCallable, Category = "RANK8|Session")
 	void SetStabilityFocusHeld(bool bHeld) { bStabilityFocusHeld = bHeld; }
 

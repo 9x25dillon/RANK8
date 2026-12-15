@@ -31,6 +31,7 @@ std::uint64_t DeriveSeed(std::uint64_t event_seed, std::size_t entrant, std::siz
 constexpr std::uint64_t kSaltBull = 0xB011ULL;
 constexpr std::uint64_t kSaltSeed = 0x5EEDULL;
 constexpr std::uint64_t kSaltForm = 0xF0F0ULL;
+constexpr std::uint64_t kSaltOrder = 0x0DE2ULL;
 
 bool BetterStanding(const EventEntrant& a, const EventEntrant& b)
 {
@@ -58,7 +59,7 @@ std::vector<RivalProfile> DefaultRivalField()
     return {
         // name, hometown, kp, kd, legs, delay, fore bias, form spread, delay spread, spur every, spur jitter
         {"Colt Varner", "Ada, OK", 3.0, 0.70, 1.0F, 8, 0.0F, 0.10, 4, 0, 0.05},          // grinder
-        {"Rafael Ibarra", "Hermosillo, SON", 2.6, 0.50, 1.0F, 12, 0.0F, 0.10, 4, 1, 0.04}, // gunslinger
+        {"Rafael Ibarra", "Hermosillo, SON", 3.4, 0.85, 1.0F, 4, 0.0F, 0.10, 4, 1, 0.04}, // gunslinger: best hands in the field
         {"Dusty Ketchum", "Miles City, MT", 2.2, 0.40, 1.0F, 16, 0.0F, 0.10, 4, 2, 0.05},
         {"Shane Okafor", "Weatherford, TX", 2.2, 0.40, 1.0F, 20, 0.35F, 0.10, 4, 1, 0.08}, // gunslinger, rides forward
         {"Tanner Bly", "Ocala, FL", 2.0, 0.30, 1.0F, 22, 0.0F, 0.10, 4, 0, 0.05},         // grinder
@@ -200,11 +201,74 @@ bool R8EventNight::Begin(
     }
     short_go_field_.assign(entrants_.size(), true);
     started_ = true;
-    if (rounds_[0].short_go)
+    StartRound();
+    return true;
+}
+
+void R8EventNight::StartRound()
+{
+    round_resolved_ = false;
+    next_rider_ = 0;
+    if (rounds_[round_].short_go)
     {
         SelectShortGoField();
     }
-    return true;
+    else
+    {
+        short_go_field_.assign(entrants_.size(), true);
+    }
+
+    order_.clear();
+    if (round_ == 0 && !rounds_[round_].short_go)
+    {
+        // Opening round: a seeded draw for position (Fisher-Yates).
+        for (std::size_t e = 0; e < entrants_.size(); ++e)
+        {
+            order_.push_back(e);
+        }
+        std::uint64_t h = DeriveSeed(config_.event_seed, 0, round_, kSaltOrder);
+        for (std::size_t i = order_.size(); i > 1; --i)
+        {
+            h = SplitMix64(h);
+            std::swap(order_[i - 1], order_[static_cast<std::size_t>(h % i)]);
+        }
+    }
+    else
+    {
+        // Reverse standings: the leader rides last, knowing the score to beat.
+        const std::vector<std::size_t> standings = Standings();
+        for (auto it = standings.rbegin(); it != standings.rend(); ++it)
+        {
+            if (EntrantRidesRound(*it, round_))
+            {
+                order_.push_back(*it);
+            }
+        }
+    }
+    RideRivalsUntilPlayerOrEnd();
+}
+
+void R8EventNight::RideRival(std::size_t e)
+{
+    const std::size_t bull = DrawBullIndex(e, round_);
+    const std::uint64_t seed = DrawSeed(e, round_);
+    EventRideResult ride = RideScripted(
+        rivals_[e - 1], bulls_[bull].base, seed, DeriveSeed(config_.event_seed, e, round_, kSaltForm));
+    ride.bull_index = bull;
+    entrants_[e].rides[round_] = ride;
+}
+
+void R8EventNight::RideRivalsUntilPlayerOrEnd()
+{
+    while (next_rider_ < order_.size() && order_[next_rider_] != PlayerIndex())
+    {
+        RideRival(order_[next_rider_]);
+        ++next_rider_;
+    }
+    if (next_rider_ >= order_.size())
+    {
+        round_resolved_ = true; // the player is not in this round (missed the short go)
+    }
 }
 
 bool R8EventNight::EntrantRidesRound(std::size_t entrant, std::size_t round) const
@@ -266,7 +330,13 @@ void R8EventNight::RecordPlayerRide(const Rules::RideEvaluationResult& evaluatio
     ride.bull_index = DrawBullIndex(PlayerIndex(), round_);
     ride.bull_seed = DrawSeed(PlayerIndex(), round_);
     ride.fall = evaluation.fall_direction;
-    ResolveRivals();
+    ++next_rider_; // past the player
+    while (next_rider_ < order_.size())
+    {
+        RideRival(order_[next_rider_]);
+        ++next_rider_;
+    }
+    round_resolved_ = true;
 }
 
 void R8EventNight::ResolveRoundWithoutPlayer()
@@ -275,25 +345,7 @@ void R8EventNight::ResolveRoundWithoutPlayer()
     {
         return;
     }
-    ResolveRivals();
-}
-
-void R8EventNight::ResolveRivals()
-{
-    for (std::size_t e = 1; e < entrants_.size(); ++e)
-    {
-        if (!EntrantRidesRound(e, round_))
-        {
-            continue;
-        }
-        const std::size_t bull = DrawBullIndex(e, round_);
-        const std::uint64_t seed = DrawSeed(e, round_);
-        EventRideResult ride = RideScripted(
-            rivals_[e - 1], bulls_[bull].base, seed, DeriveSeed(config_.event_seed, e, round_, kSaltForm));
-        ride.bull_index = bull;
-        entrants_[e].rides[round_] = ride;
-    }
-    round_resolved_ = true;
+    RideRivalsUntilPlayerOrEnd();
 }
 
 bool R8EventNight::AdvanceRound()
@@ -308,16 +360,54 @@ bool R8EventNight::AdvanceRound()
         return true;
     }
     ++round_;
-    round_resolved_ = false;
-    if (rounds_[round_].short_go)
-    {
-        SelectShortGoField();
-    }
-    else
-    {
-        short_go_field_.assign(entrants_.size(), true);
-    }
+    StartRound();
     return true;
+}
+
+R8EventNight::LeadTarget R8EventNight::PlayerLeadTarget() const
+{
+    LeadTarget target{};
+    if (!started_ || finished_ || !PlayerRidesCurrentRound() || round_resolved_)
+    {
+        return target;
+    }
+    const EventEntrant& you = entrants_[PlayerIndex()];
+    const int rides_after = you.QualifiedRides() + 1;
+    const double aggregate = you.Aggregate();
+    double needed = 0.0;
+    bool level_rival = false;
+    target.can_lead = true;
+    for (std::size_t e = 1; e < entrants_.size(); ++e)
+    {
+        const EventEntrant& other = entrants_[e];
+        if (other.QualifiedRides() > rides_after)
+        {
+            target.can_lead = false;
+            target.leader = e;
+        }
+        else if (other.QualifiedRides() == rides_after)
+        {
+            // Level on rides: points decide; equal points go to the other rider's best ride (assume theirs).
+            const double gap = other.Aggregate() - aggregate + 0.5;
+            if (!level_rival || gap > needed)
+            {
+                needed = gap;
+                target.leader = e;
+            }
+            level_rival = true;
+        }
+    }
+    if (!target.can_lead)
+    {
+        return target;
+    }
+    target.any_ride_leads = !level_rival;
+    target.points_needed = level_rival ? needed : 0.0;
+    if (!level_rival)
+    {
+        target.leader = Standings().front() == PlayerIndex() && entrants_.size() > 1 ? Standings()[1] : Standings().front();
+    }
+    return target;
 }
 
 void R8EventNight::SelectShortGoField()

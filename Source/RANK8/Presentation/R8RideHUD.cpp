@@ -505,6 +505,40 @@ void AR8RideHUD::DrawLiveJudgeFeed(const AR8RideGameMode& RideGM, const UR8RideS
 	DrawText(Spurs, Live.breakdown.spurs_total > 0 ? kOk : kDim, SX, StripY + (Box - SH) * 0.5f, SmallFont, 1.1f * UiScale);
 	SX += SW + Gap;
 	DrawText(Marks, kWarn, SX, StripY + (Box - MH) * 0.5f, SmallFont, 1.1f * UiScale);
+
+	// Event Night: the score to beat, against the ride's live pace.
+	if (Session.GetExperienceMode() == ER8ExperienceMode::EventNight && Session.GetEventNight().IsStarted())
+	{
+		const R8::Sim::R8EventNight::LeadTarget Target = Session.GetEventNight().PlayerLeadTarget();
+		const double Pace = Live.bull_points + Live.breakdown.projected_rider_points;
+		FString Goal;
+		FLinearColor GoalCol = kWarn;
+		if (!Live.is_unassisted_competitive)
+		{
+			Goal = TEXT("EXHIBITION RIDE (assisted): no score counts");
+			GoalCol = kDim;
+		}
+		else if (!Target.can_lead)
+		{
+			Goal = TEXT("STAY ON: A RIDE KEEPS YOU IN IT");
+		}
+		else if (Target.any_ride_leads)
+		{
+			Goal = TEXT("STAY ON AND YOU LEAD");
+			GoalCol = kOk;
+		}
+		else
+		{
+			Goal = FString::Printf(TEXT("TO LEAD %.1f   •   ON PACE %.1f"), Target.points_needed, Pace);
+			GoalCol = Pace >= Target.points_needed ? kOk : kWarn;
+		}
+		UFont* MedFont2 = GEngine->GetMediumFont();
+		float GW = 0.0f, GH = 0.0f;
+		GetTextSize(Goal, GW, GH, MedFont2, 1.25f * UiScale);
+		const float GY = StripY - GH - 16.0f * UiScale;
+		DrawRect(kPanel, CenterX - GW * 0.5f - 12.0f * UiScale, GY - 3.0f * UiScale, GW + 24.0f * UiScale, GH + 6.0f * UiScale);
+		DrawText(Goal, GoalCol, CenterX - GW * 0.5f, GY, MedFont2, 1.25f * UiScale);
+	}
 }
 
 float AR8RideHUD::DrawCardRow(float X, float Y, float W, const FString& Label, float Fraction, const FString& Value, const FLinearColor& Fill)
@@ -631,7 +665,9 @@ void AR8RideHUD::DrawEventNightBoard(const AR8RideGameMode& RideGM, const UR8Rid
 	const std::vector<std::size_t> RoundOrder = bShowRound ? Event.RoundRanking(ShownRound) : std::vector<std::size_t>{};
 	const std::vector<std::size_t> Order = Event.Standings();
 
-	const float Rows = static_cast<float>(RoundOrder.size() + Order.size()) + 5.5f;
+	const bool bPreRide = !bShowRound && Event.PlayerRidesCurrentRound();
+	const float Rows = static_cast<float>(RoundOrder.size() + Order.size()) + 5.5f +
+		(bPreRide ? static_cast<float>(Event.RidingOrder().size()) + 3.6f : 0.0f);
 	const float CardH = Rows * RowH + Pad * 2.0f + 8.0f * UiScale;
 	DrawRect(FLinearColor(0.01f, 0.015f, 0.025f, 0.88f), X, TopY, CardW, CardH);
 
@@ -677,7 +713,55 @@ void AR8RideHUD::DrawEventNightBoard(const AR8RideGameMode& RideGM, const UR8Rid
 			UTF8_TO_TCHAR(Event.PlayerDrawBull().display_name.c_str()),
 			static_cast<unsigned long long>(Event.PlayerDrawSeed()));
 		DrawText(Draw, kCyan, X + Pad, Y, SmallFont, S);
-		Y += RowH * 1.5f;
+		Y += RowH * 1.2f;
+
+		DrawText(TEXT("RIDING ORDER"), kDim, X + Pad, Y, SmallFont, S);
+		Y += RowH;
+		const auto& RideOrder = Event.RidingOrder();
+		for (std::size_t I = 0; I < RideOrder.size(); ++I)
+		{
+			const auto& E = Entrants[RideOrder[I]];
+			FString Line;
+			FLinearColor Col = kDim;
+			if (E.is_player)
+			{
+				Line = FString::Printf(TEXT("%d. > YOU"), static_cast<int32>(I) + 1);
+				Col = kCyan;
+			}
+			else if (I < Event.RiddenCount())
+			{
+				Line = FString::Printf(TEXT("%d. %-16s %s"), static_cast<int32>(I) + 1, UTF8_TO_TCHAR(E.name.c_str()), *RideCell(E.rides[Round]));
+				Col = E.rides[Round].Counts() ? kOk : kText;
+			}
+			else
+			{
+				Line = FString::Printf(TEXT("%d. %-16s (rides after you)"), static_cast<int32>(I) + 1, UTF8_TO_TCHAR(E.name.c_str()));
+			}
+			DrawText(Line, Col, X + Pad, Y, SmallFont, S);
+			Y += RowH;
+		}
+
+		const R8::Sim::R8EventNight::LeadTarget Target = Event.PlayerLeadTarget();
+		const FString Chasing = UTF8_TO_TCHAR(Entrants[Target.leader].name.c_str());
+		FString Goal;
+		if (Session.IsDeclaringAssist())
+		{
+			Goal = TEXT("ASSIST ON: this ride is an exhibition and will not count");
+		}
+		else if (!Target.can_lead)
+		{
+			Goal = FString::Printf(TEXT("%s is out of reach this round: a qualified ride keeps you in it"), *Chasing);
+		}
+		else if (Target.any_ride_leads)
+		{
+			Goal = TEXT("ANY QUALIFIED RIDE TAKES THE LEAD");
+		}
+		else
+		{
+			Goal = FString::Printf(TEXT("TO LEAD: %.1f  (passing %s)"), Target.points_needed, *Chasing);
+		}
+		DrawText(Goal, kWarn, X + Pad, Y, SmallFont, 1.08f * UiScale);
+		Y += RowH * 1.4f;
 	}
 
 	const bool bCutLine = !Event.IsFinished() && Round + 1 < Event.RoundCount() && Event.Round(Round + 1).short_go;

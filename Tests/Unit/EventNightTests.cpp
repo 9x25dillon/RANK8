@@ -261,6 +261,81 @@ void TestTieBreakOnSecondsRidden(const std::vector<EventBullEntry>& bulls)
     Expect(event.Standings().front() == 1, "with no rides on either side, more seconds ridden ranks higher (not entry order)");
 }
 
+void TestRidingOrder(const std::vector<EventBullEntry>& bulls)
+{
+    R8EventNight a;
+    R8EventNight b;
+    if (!StartDefault(a, bulls, 21) || !StartDefault(b, bulls, 21))
+    {
+        ++failures;
+        return;
+    }
+    Expect(a.RidingOrder() == b.RidingOrder(), "round 1 order is seeded");
+    Expect(a.RidingOrder().size() == a.Entrants().size(), "everyone rides round 1");
+    // Everyone ahead of the player has ridden before the player's ride; nobody after.
+    const auto& order = a.RidingOrder();
+    const std::size_t you = static_cast<std::size_t>(std::find(order.begin(), order.end(), R8EventNight::PlayerIndex()) - order.begin());
+    Expect(a.RiddenCount() == you, "riders ahead of the player ride when the round starts");
+    for (std::size_t i = 0; i < order.size(); ++i)
+    {
+        Expect(a.Entrants()[order[i]].rides[0].ridden == (i < you), "only riders ahead of the player have results before the player rides");
+    }
+    a.RecordPlayerRide(FakeRide(true, 80.0), false);
+    Expect(a.RoundResolved() && a.RiddenCount() == order.size(), "the rest ride after the player");
+
+    // Later rounds: reverse standings, leader last.
+    a.AdvanceRound();
+    const auto standings = a.Standings();
+    const auto& order2 = a.RidingOrder();
+    Expect(!order2.empty() && order2.back() == standings.front(), "round 2: the leader rides last");
+    Expect(!order2.empty() && order2.front() == standings.back(), "round 2: the last-placed rider goes first");
+}
+
+void TestLeadTarget(const std::vector<EventBullEntry>& bulls)
+{
+    // Two rivals: one who always rides (kp high), one who never does. Check the target arithmetic.
+    R8::Sim::RivalProfile rider{"Rider", "", 4.0, 1.0, 1.0F, 0, 0.0F, 0.0, 0};
+    R8::Sim::RivalProfile passive{"Passive", "", 0.0, 0.0, 0.0F, 0, 0.0F, 0.0, 0};
+    R8EventNight event;
+    std::string error;
+    std::size_t practice = 0;
+    for (std::size_t i = 0; i < bulls.size(); ++i)
+    {
+        practice = bulls[i].id == "PracticeBull_00" ? i : practice;
+    }
+    if (!event.Begin({4, 4}, bulls, {{"R1", {practice}, false}, {"R2", {practice}, false}}, {rider, passive}, "You", error))
+    {
+        ++failures;
+        return;
+    }
+    event.RecordPlayerRide(FakeRide(true, 70.0), false);
+    event.AdvanceRound();
+    const auto& r1 = event.Entrants()[1];
+    Expect(r1.QualifiedRides() == 1, "the sharp rival rides the practice bull");
+    // Round 2: player and rival level on one ride each. If the rival has ridden already, the
+    // target is exact; otherwise the player chases the round-1 gap.
+    const auto target = event.PlayerLeadTarget();
+    const auto& rival = event.Entrants()[1];
+    const int rides_after = event.Entrants()[0].QualifiedRides() + 1; // 2
+    if (rival.QualifiedRides() > rides_after)
+    {
+        Expect(!target.can_lead, "cannot lead a rival with more rides than you can reach");
+    }
+    else if (rival.QualifiedRides() == rides_after)
+    {
+        // Rival already posted a second ride this round: exact points target.
+        Expect(target.can_lead && !target.any_ride_leads, "level with a rival who has posted: points decide");
+        Expect(std::abs(target.points_needed - (rival.Aggregate() - 70.0 + 0.5)) < 1e-9,
+            "target is the rival's aggregate minus yours, plus half a point");
+    }
+    else
+    {
+        // Rival has one ride (rides after you this round): any qualified ride puts you level-plus.
+        Expect(target.can_lead && target.any_ride_leads, "a second ride leads a rival still on one");
+    }
+    Expect(target.leader == 1, "the player chases the rival who rides, not the one who never does");
+}
+
 void TestShortGoField(const std::vector<EventBullEntry>& bulls)
 {
     // Player buck-offs every long round: they must miss a 4-rider short go
@@ -292,8 +367,9 @@ void TestShortGoField(const std::vector<EventBullEntry>& bulls)
     }
     if (!event.PlayerRidesCurrentRound())
     {
+        Expect(event.RoundResolved(), "a short go without the player is ridden as soon as it starts");
         event.RecordPlayerRide(FakeRide(true, 99.0), false);
-        Expect(!event.RoundResolved(), "a player outside the short go cannot post a ride");
+        Expect(!event.Entrants()[0].rides[3].ridden, "a player outside the short go cannot post a ride");
         event.ResolveRoundWithoutPlayer();
     }
     else
@@ -457,6 +533,8 @@ int main(int argc, char** argv)
     TestRivalsRideTheRealSimulation(bulls);
     TestStandingsOrdering(bulls);
     TestTieBreakOnSecondsRidden(bulls);
+    TestRidingOrder(bulls);
+    TestLeadTarget(bulls);
     TestShortGoField(bulls);
     TestAssistedRidesAreExhibition(bulls);
     TestRecordingTwiceIsIgnored(bulls);
