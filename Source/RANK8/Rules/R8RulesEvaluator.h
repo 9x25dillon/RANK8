@@ -64,6 +64,7 @@ struct RideScoreTelemetry
     std::uint32_t saves{};                // recoveries from the edge back to centre
     double last_spur_s{-1.0};             // sim time of the latest stroke (-1: none)
     bool last_spur_off_beat{};            // that stroke came mid-cycle (open seat on a launching bull)
+    bool grip_overloaded{};               // rope broke under force load while grip was still held
 };
 
 /** Scoring constants shared by the simulation (telemetry) and the evaluator. */
@@ -108,6 +109,7 @@ struct ScoreBreakdown
     bool rider_capped_by_bull{};
     double last_spur_s{-1.0};
     bool last_spur_off_beat{};
+    bool grip_overloaded{};
 };
 
 struct RideEvaluationResult

@@ -53,11 +53,14 @@ look as good as the bull lets him. The card flags a capped ride.
 - **A landing (the beat):** either front hoof touches down after both were
   airborne for at least 3 ticks (25 ms). Bulls land roughly every 0.65 s, so a
   ride has about 7–12 beats.
-- **A stroke:** leg squeeze released below 0.3 for at least 2 ticks, then driven
-  back above 0.6, while the bull is bucking. In play, *hold* Space / LT to squeeze
-  and *re-tap* it to spur.
-- **On the beat:** the stroke lands within 100 ms before or 150 ms after a
-  landing.
+- **A stroke:** leg squeeze engaged (`>= 0.6`), released below 0.3 for at least
+  2 ticks, then driven back above 0.6 while the bull is bucking (initial clamping
+  from 0 never fires a stroke). In play, *hold* Space / LT to squeeze and *re-tap*
+  it to spur.
+- **On the beat:** the stroke lands within 100 ms before (12 ticks at 120 Hz) or
+  150 ms after (18 ticks at 120 Hz) a landing, with at most one on-beat credit per
+  landing. Unresolved lead strokes thrown in the final 100 ms before the 8 s horn
+  are backed out so post-horn landings do not dilute accuracy.
 - **Rhythm** = `coverage × (0.4 + 0.6 × accuracy)`, where
   - coverage = on-beat strokes ÷ (half the landings), capped at 1 (so spurring
     every other landing earns full coverage);
@@ -76,11 +79,12 @@ A stroke swings the heels off the bull's sides and drives them back, so for
    rad/s × severity), in the same sense as the dynamics' own yaw disturbance.
 
 **Severity is 1× on the beat** and **3× mid-cycle**. "On the beat" is the scoring
-window around a landing: within 0.15 s after the last one, or within 0.10 s of
-the next one, predicted from the bull's measured landing period. Mid-cycle the
+window around an uncredited landing: within 18 ticks (150 ms) after the last one,
+or within 12 ticks (100 ms) before the next one predicted from the bull's measured
+landing period (one-sided lead, evaluated in exact ticks at 120 Hz). Mid-cycle the
 bull is launching and kicking. A mid-cycle stroke shows **OPEN SEAT!** in the
-live feed. If a rider is thrown within 0.5 s of a stroke, the coaching tip names
-the stroke as the cause.
+live feed. If a rider is thrown or has rope grip overloaded within 0.5 s of a
+stroke, the coaching tip names the stroke as the cause.
 
 v1 of this mechanic had no price beyond a ~50 ms damping dip: spurring cost
 0–4% of rides. Two tuning dead ends:
@@ -90,7 +94,8 @@ v1 of this mechanic had no price beyond a ~50 ms damping dip: spurring cost
 - a hoof-height "safe phase" never triggered, because front hooves stay within
   2 cm of the dirt 99% of the time even when their contact flags flip.
 
-Measured (200 seeds, qualify rate / mean qualified total):
+Measured (200 seeds, qualify rate / mean qualified total; prior to the
+tick-boundary and single-landing-cap fixes):
 
 | Bull | Rider | No spurs | Accurate spurs, every landing | Sloppy spurs (±0.3 s) |
 |---|---|---|---|---|
@@ -102,22 +107,13 @@ Measured (200 seeds, qualify rate / mean qualified total):
 Spurring is a gamble that pays only with good balance *and* good timing. A
 200 ms human loses rides and gains nothing on Tombstone. Event Night ranks by
 qualified rides first, so spurring is a choice: grinders protect their ride count,
-gunslingers chase points. The default field now has a two-way title race
-between Colt Varner (grinder) and Rafael Ibarra (gunslinger, best hands in the
-field), each winning ~48% of events.
+gunslingers chase points. The default field has a two-way title race between Colt
+Varner (grinder) and Rafael Ibarra (gunslinger, best hands in the field), each
+winning ~48% of events.
 
-## Results (scripted riders, 100 seeds each)
-
-| Bull | Rider | Qualify | Qualified total |
-|---|---|---|---|
-| Iron Chute | ace (no spurs) | 99% | 82.2 ± 4.7 |
-| Iron Chute | ace, spurs every landing | 99% | 84.1 ± 5.8 (max 92) |
-| Iron Chute | slow (350 ms) | 33% | 75.5 ± 4.8 |
-| Tombstone | ace (no spurs) | 90% | 84.3 ± 4.9 |
-| Tombstone | ace, spurs every landing | 90% | 86.5 ± 6.0 (max 94.5) |
-| Tombstone | slow (350 ms) | 20% | 76.0 ± 4.7 |
-
-Qualified totals now span roughly 60–95. Skill, the bull and spurring all show.
+Qualified totals span roughly 60–95 across skill levels, bulls, and spurring
+(re-run `rank8_score_study` to refresh the measured 200-seed table after scoring
+or physics edits).
 
 ## Judge's card and coaching
 

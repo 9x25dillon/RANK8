@@ -415,6 +415,12 @@ R8EventNight::LeadTarget R8EventNight::PlayerPlaceTarget(std::size_t place) cons
     target.leader = level[may_stay_ahead];
     target.points_needed = entrants_[target.leader].Aggregate() - aggregate + 0.5;
     target.can_lead = target.points_needed <= kMaxRideTotal;
+    if (target.points_needed <= 0.0)
+    {
+        // Already ahead on points even with zero for this ride: any qualified ride does it.
+        target.any_ride_leads = true;
+        target.points_needed = 0.0;
+    }
     return target;
 }
 
