@@ -80,7 +80,7 @@ public:
 	FLinearColor ChapsColor = FLinearColor(0.14f, 0.18f, 0.34f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RANK8|Rider")
-	FLinearColor HatColor = FLinearColor(0.10f, 0.09f, 0.08f);
+	FLinearColor HatColor = FLinearColor(0.46f, 0.32f, 0.18f);
 
 protected:
 	virtual void BeginPlay() override;
@@ -127,6 +127,42 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
 	TObjectPtr<UStaticMeshComponent> RightLegProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TObjectPtr<UStaticMeshComponent> VestProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TObjectPtr<UStaticMeshComponent> BeltProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TObjectPtr<UStaticMeshComponent> BuckleProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TObjectPtr<UStaticMeshComponent> NeckProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TObjectPtr<UStaticMeshComponent> HatBandProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TObjectPtr<UStaticMeshComponent> RidingForearmProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TObjectPtr<UStaticMeshComponent> RidingHandProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TObjectPtr<UStaticMeshComponent> FreeForearmProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TObjectPtr<UStaticMeshComponent> FreeHandProxy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TArray<TObjectPtr<USceneComponent>> ChapPivots;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TArray<TObjectPtr<UStaticMeshComponent>> ChapDetailProxies;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Rider")
+	TArray<TObjectPtr<UStaticMeshComponent>> BootProxies;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RANK8|Camera")
 	TObjectPtr<USpringArmComponent> ChaseArm;

@@ -16,6 +16,8 @@
 #include "Engine/SkyLight.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "EngineUtils.h"
+#include "Engine/Engine.h"
+#include "GameFramework/GameUserSettings.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -68,6 +70,26 @@ void AR8NightRodeoRig::BeginPlay()
 		if (It)
 		{
 			Bull = *It;
+		}
+	}
+
+	// Optional launch-time graphics tier; uses UE scalability and never touches the ride clock.
+	int32 RequestedQuality = -1;
+	if (FParse::Value(FCommandLine::Get(), TEXT("R8Quality="), RequestedQuality))
+	{
+		if (RequestedQuality >= 0 && RequestedQuality <= 3 && GEngine)
+		{
+			if (UGameUserSettings* Settings = GEngine->GetGameUserSettings())
+			{
+				Settings->SetOverallScalabilityLevel(RequestedQuality);
+				Settings->SetResolutionScaleValueEx(100.0f);
+				Settings->ApplyNonResolutionSettings();
+				UE_LOG(LogRANK8, Log, TEXT("RANK8: Graphics quality %d (0 Low, 1 Medium, 2 High, 3 Epic), full render resolution."), RequestedQuality);
+			}
+		}
+		else
+		{
+			UE_LOG(LogRANK8, Warning, TEXT("RANK8: Ignoring R8Quality=%d; expected 0..3."), RequestedQuality);
 		}
 	}
 
@@ -359,16 +381,16 @@ void AR8NightRodeoRig::ConfigureNightSky()
 	{
 		if (UExponentialHeightFogComponent* Fog = It->GetComponent())
 		{
-			Fog->SetFogDensity(0.045f);
+			Fog->SetFogDensity(0.028f);
 			Fog->SetFogHeightFalloff(0.25f);
 			Fog->SetFogInscatteringColor(FLinearColor(0.01f, 0.012f, 0.02f));
-			Fog->SetFogMaxOpacity(1.0f);
-			Fog->SetStartDistance(0.0f);
+			Fog->SetFogMaxOpacity(0.85f);
+			Fog->SetStartDistance(100.0f);
 			Fog->bEnableVolumetricFog = true;
 			Fog->SetVolumetricFogScatteringDistribution(0.25f);
 			Fog->SetVolumetricFogAlbedo(FColor(210, 215, 225));
 			Fog->SetVolumetricFogEmissive(FLinearColor::Black);
-			Fog->SetVolumetricFogExtinctionScale(1.2f);
+			Fog->SetVolumetricFogExtinctionScale(0.9f);
 			Fog->MarkRenderStateDirty();
 		}
 	}
@@ -386,18 +408,18 @@ void AR8NightRodeoRig::ConfigurePostProcess()
 	PPV->bUnbound = true;
 	PPV->Priority = 100.0f;
 	FPostProcessSettings& S = PPV->Settings;
-	S.bOverride_BloomIntensity = true;            S.BloomIntensity = 1.0f;
-	S.bOverride_VignetteIntensity = true;         S.VignetteIntensity = 0.3f;
-	S.bOverride_FilmGrainIntensity = true;        S.FilmGrainIntensity = 0.3f;
-	S.bOverride_SceneFringeIntensity = true;      S.SceneFringeIntensity = 0.12f;
-	S.bOverride_MotionBlurAmount = true;          S.MotionBlurAmount = 0.3f;
+	S.bOverride_BloomIntensity = true;            S.BloomIntensity = 0.35f;
+	S.bOverride_VignetteIntensity = true;         S.VignetteIntensity = 0.18f;
+	S.bOverride_FilmGrainIntensity = true;        S.FilmGrainIntensity = 0.035f;
+	S.bOverride_SceneFringeIntensity = true;      S.SceneFringeIntensity = 0.0f;
+	S.bOverride_MotionBlurAmount = true;          S.MotionBlurAmount = 0.12f;
 	S.bOverride_WhiteTemp = true;                 S.WhiteTemp = 5400.0f;
 	S.bOverride_ColorSaturation = true;           S.ColorSaturation = FVector4(1.05f, 1.05f, 1.05f, 1.0f);
-	S.bOverride_ColorContrast = true;             S.ColorContrast = FVector4(1.1f, 1.1f, 1.1f, 1.0f);
+	S.bOverride_ColorContrast = true;             S.ColorContrast = FVector4(1.04f, 1.04f, 1.04f, 1.0f);
 	S.bOverride_ColorGainShadows = true;          S.ColorGainShadows = FVector4(0.95f, 0.97f, 1.05f, 1.0f);
-	S.bOverride_AutoExposureMinBrightness = true; S.AutoExposureMinBrightness = 2.0f;
-	S.bOverride_AutoExposureMaxBrightness = true; S.AutoExposureMaxBrightness = 8.5f;
-	S.bOverride_AutoExposureBias = true;          S.AutoExposureBias = 0.9f;
+	S.bOverride_AutoExposureMinBrightness = true; S.AutoExposureMinBrightness = 4.5f;
+	S.bOverride_AutoExposureMaxBrightness = true; S.AutoExposureMaxBrightness = 6.5f;
+	S.bOverride_AutoExposureBias = true;          S.AutoExposureBias = 0.25f;
 	S.bOverride_AutoExposureSpeedUp = true;       S.AutoExposureSpeedUp = 2.5f;
 	S.bOverride_AutoExposureSpeedDown = true;     S.AutoExposureSpeedDown = 1.0f;
 	S.bOverride_AutoExposureLowPercent = true;    S.AutoExposureLowPercent = 70.0f;
@@ -424,7 +446,8 @@ void AR8NightRodeoRig::UpgradeExistingMaterials()
 			{
 				if (UMaterialInstanceDynamic* Mid = ApplyMaster(Mesh, kDustMaterialPath))
 				{
-					Mid->SetScalarParameterValue(TEXT("Opacity"), 0.4f);
+					Mid->SetScalarParameterValue(TEXT("Opacity"), 0.26f);
+					Mid->SetScalarParameterValue(TEXT("Brightness"), 2.0f);
 				}
 			}
 		}
@@ -443,25 +466,7 @@ void AR8NightRodeoRig::UpgradeExistingMaterials()
 			}
 		}
 	}
-	if (Bull)
-	{
-		TArray<UStaticMeshComponent*> Meshes;
-		Bull->GetComponents<UStaticMeshComponent>(Meshes);
-		for (UStaticMeshComponent* Mesh : Meshes)
-		{
-			const FString Name = Mesh->GetName();
-			const bool bHide = Name == TEXT("ProxyMesh") || Name == TEXT("ShoulderHumpProxy")
-				|| Name == TEXT("HeadProxy") || Name == TEXT("TailProxy") || Name.StartsWith(TEXT("Leg"));
-			if (bHide)
-			{
-				if (UMaterialInstanceDynamic* Mid = ApplyMaster(Mesh, kHideMaterialPath))
-				{
-					Mid->SetVectorParameterValue(TEXT("ColorA"), Bull->HideColor);
-					Mid->SetVectorParameterValue(TEXT("ColorB"), Bull->HideColor * 1.6f);
-				}
-			}
-		}
-	}
+	// BullActor owns all hide materials, including profile changes and articulated details.
 }
 
 void AR8NightRodeoRig::UpdateScoreboard()

@@ -9,6 +9,7 @@
 #include "Presentation/R8ProxyShapes.h"
 #include "Presentation/R8RodeoAudioComponent.h"
 #include "RANK8.h"
+#include "HAL/IConsoleManager.h"
 #include "UObject/ConstructorHelpers.h"
 
 AR8ArenaDirector::AR8ArenaDirector()
@@ -116,16 +117,16 @@ void AR8ArenaDirector::BeginPlay()
 	{
 		if (UMaterialInstanceDynamic* Mid = TintProxy(Part, SteelColor))
 		{
-			Mid->SetScalarParameterValue(TEXT("Roughness"), 0.30f);
-			Mid->SetScalarParameterValue(TEXT("Metallic"), 0.85f);
+			Mid->SetScalarParameterValue(TEXT("Roughness"), 0.65f);
+			Mid->SetScalarParameterValue(TEXT("Metallic"), 0.60f);
 		}
 	}
 	for (UStaticMeshComponent* Rail : FenceRailProxies)
 	{
 		if (UMaterialInstanceDynamic* Mid = TintProxy(Rail, SteelColor * 0.78f))
 		{
-			Mid->SetScalarParameterValue(TEXT("Roughness"), 0.34f);
-			Mid->SetScalarParameterValue(TEXT("Metallic"), 0.82f);
+			Mid->SetScalarParameterValue(TEXT("Roughness"), 0.62f);
+			Mid->SetScalarParameterValue(TEXT("Metallic"), 0.60f);
 		}
 	}
 	TintProxy(ScoreboardBanner, FLinearColor(0.08f, 0.10f, 0.14f));
@@ -174,7 +175,7 @@ void AR8ArenaDirector::Tick(float DeltaSeconds)
 		const float Scale = FMath::Lerp(0.18f, 0.68f, Progress) * (1.0f - 0.55f * Progress * Progress);
 		Puff->SetRelativeLocation(NextLoc);
 		Puff->SetRelativeScale3D(FVector(Scale, Scale, Scale * 0.65f));
-		R8::Presentation::SetProxyScalar(Puff, TEXT("Opacity"), 0.42f * (1.0f - Progress));
+		R8::Presentation::SetProxyScalar(Puff, TEXT("Opacity"), 0.26f * (1.0f - Progress));
 	}
 }
 
@@ -245,8 +246,12 @@ void AR8ArenaDirector::SpawnDustPuff(const FVector& SimLocalCm, float Intensity)
 	{
 		return;
 	}
-	const int32 Idx = NextDustIndex;
-	NextDustIndex = (NextDustIndex + 1) % DustPuffPool.Num();
+	// Effects tiers budget visible puffs; contact generation and simulation are untouched.
+	const IConsoleVariable* EffectsQuality = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.EffectsQuality"));
+	const int32 Tier = EffectsQuality ? FMath::Clamp(EffectsQuality->GetInt(), 0, 3) : 2;
+	const int32 ActivePoolSize = FMath::Min(DustPuffPool.Num(), 4 + Tier * 4);
+	const int32 Idx = NextDustIndex % ActivePoolSize;
+	NextDustIndex = (Idx + 1) % ActivePoolSize;
 
 	UStaticMeshComponent* Puff = DustPuffPool[Idx];
 	if (!Puff)

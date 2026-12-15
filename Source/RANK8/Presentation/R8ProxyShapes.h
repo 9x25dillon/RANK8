@@ -43,6 +43,23 @@ inline void SetupProxy(UStaticMeshComponent* Proxy, UStaticMesh* Mesh, const FVe
 	Proxy->SetCanEverAffectNavigation(false);
 }
 
+/** Pose a 100 cm, Z-aligned proxy between two endpoints in its parent's space. */
+inline void PoseProxySegment(UStaticMeshComponent* Proxy, const FVector& StartCm, const FVector& EndCm, float DiameterCm)
+{
+	if (!Proxy)
+	{
+		return;
+	}
+	const FVector Axis = EndCm - StartCm;
+	if (Axis.IsNearlyZero())
+	{
+		return;
+	}
+	Proxy->SetRelativeLocation((StartCm + EndCm) * 0.5);
+	Proxy->SetRelativeRotation(FRotationMatrix::MakeFromZ(Axis).ToQuat());
+	Proxy->SetRelativeScale3D(FVector(DiameterCm / 100.0f, DiameterCm / 100.0f, Axis.Size() / 100.0));
+}
+
 /**
  * Tint a proxy with the PBR surface master (params Color/Roughness/Metallic).
  * Falls back to whatever material the proxy already has (BasicShapeMaterial "Color")
